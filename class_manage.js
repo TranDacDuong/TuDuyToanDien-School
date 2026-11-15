@@ -49,7 +49,10 @@
   function classStudentOverlapsMonth(student,start,end){
     return classEnrollmentPeriods(student).some(period =>
       (period.joined_at || "0000-00-00").slice(0,10)<=end &&
-      (period.left_at || "9999-99-99").slice(0,10)>=start);
+      (period.left_at || "9999-99-99").slice(0,10)>=start) ||
+      (classEnrollmentPeriods(student).length > 1 &&
+        (student.joined_at || "0000-00-00").slice(0,10)<=end &&
+        (student.left_at || "9999-99-99").slice(0,10)>=start);
   }
   function mergeClassStudentRows(rows){
     // One roster row per student; retain separate enrollment periods for historical dates and gaps.
@@ -1103,12 +1106,16 @@
       const inlineStopBtn = stopBtn.includes("cvStopStudent")
         ? '<div style="margin-top:5px">'+stopBtn+'</div>'
         : "";
+      const editStartBtn = role === "admin" && classEnrollmentPeriods(s).some(p=>p.joined_at && !p.is_trial)
+        ? '<div style="margin-top:5px"><button type="button" class="btn btn-outline btn-sm" onclick="cvOpenEnrollmentStart(\''+jsArg(s.student_id)+'\')">Sửa ngày bắt đầu học</button></div>'
+        : "";
       rowsHtml+="<tr>"+
         '<td style="text-align:left;font-weight:600;position:sticky;left:0;background:#fff;z-index:1;'+
         'border-right:1px solid var(--border);padding:6px 10px">'+
         studentNameHtml+
         (window.ClassTrials?.studentActions(s) || "")+
         inlineStopBtn+
+        editStartBtn+
         (!isActive?'<br><span style="font-size:.7rem;color:var(--ink-light);font-weight:400">nghỉ '+left+"</span>":"")+
         "</td>"+cells+
         "</tr>";
@@ -1915,19 +1922,9 @@
       window.ClassTrials?.stopStudent(studentId);return;
     }
     if(!confirm("Xác nhận ngừng học cho học sinh này?")) return;
-    const sb=getSb(), today=todayStr();
+    const sb=getSb();
     const {error:stopError}=await sb.from("class_students").update({left_at:new Date().toISOString()}).eq("class_id",classId).eq("student_id",studentId).is("left_at",null);
     if(stopError){alert("Lỗi ngừng học: "+stopError.message);return;}
-    const sched=getSchedulesForMonth(_cachedClass.class_schedules||[],_currentMonth,_currentYear);
-    const futureRows=generateStudentOccurrences(studentId,sched,_currentMonth,_currentYear)
-      .filter(item=>item.date>today)
-      .map(item=>({class_id:classId,student_id:studentId,date:item.date,status:"absent",schedule_id:item.schedule_id,session_no:item.session_no}));
-    if(futureRows.length>0){
-      await sb.from("attendance").upsert(
-        uniqueAttendanceRows(futureRows),
-        {onConflict:"class_id,student_id,date"}
-      );
-    }
     const st=_cachedClass.students.find(s=>s.student_id===studentId);
     await window.AppAdminTools?.recordAudit?.("class_student_stopped", {
       target_type: "class_student",
@@ -2202,6 +2199,93 @@
       '</div>';
     modal.classList.remove("hidden");
     modal.style.display="flex";
+  };
+
+  window.cvOpenEnrollmentStart = function(studentId){
+    if(_role!=="admin") return;
+    const student=_cachedClass?.students?.find(s=>s.student_id===studentId);
+    const modal=document.getElementById("cvAddStudentModal");
+    const results=document.getElementById("cvSearchResults");
+    if(!student || !modal || !results) return;
+    const periods=classEnrollmentPeriods(student)
+      .filter(period=>period.joined_at && !period.is_trial)
+      .sort((a,b)=>b.joined_at.localeCompare(a.joined_at));
+    if(!periods.length) return;
+    modal.querySelector(".popup-header h3").textContent="Sửa ngày bắt đầu học";
+    modal.querySelector('label[for="cvStudentSearch"]').style.display="none";
+    const search=document.getElementById("cvStudentSearch");
+    search.style.display="none";
+    search.disabled=true;
+    results.innerHTML='<div class="fg"><label for="cvEnrollmentPeriod">Giai đoạn học</label>'+
+      '<select id="cvEnrollmentPeriod">'+periods.map(period=>
+        '<option value="'+esc(period.id)+'">'+esc(period.joined_at.slice(0,10))+' – '+
+        esc(period.left_at?.slice(0,10) || "Đang học")+'</option>').join("")+'</select></div>'+
+      '<div class="fg"><label for="cvEnrollmentStart">Ngày bắt đầu thực tế</label>'+
+      '<input id="cvEnrollmentStart" type="date" required max="'+todayStr()+'"></div>'+
+      '<p>Chọn ngày sớm hơn. Buổi chưa có điểm danh trong khoảng bổ sung sẽ được ghi Vắng.</p>'+
+      '<button type="button" class="btn btn-primary btn-sm" onclick="cvSaveEnrollmentStart(\''+jsArg(studentId)+'\')">Lưu ngày bắt đầu</button>';
+    modal.classList.remove("hidden");
+    modal.style.display="flex";
+  };
+
+  const pendingEnrollmentStarts=new Set();
+  window.cvSaveEnrollmentStart = async function(studentId){
+    if(_role!=="admin") return;
+    const classId=_classId, sb=getSb();
+    const student=_cachedClass?.students?.find(s=>s.student_id===studentId);
+    if(!student || _studentScheduleLoadError) {alert("Cần tải lại lịch học trước khi sửa ngày bắt đầu.");return;}
+    const periodId=document.getElementById("cvEnrollmentPeriod")?.value;
+    const dateInput=document.getElementById("cvEnrollmentStart");
+    if(!dateInput?.reportValidity()) return;
+    const newDate=dateInput.value;
+    const periods=classEnrollmentPeriods(student);
+    const period=periods.find(p=>String(p.id)===periodId && p.joined_at && !p.is_trial);
+    if(!period || pendingEnrollmentStarts.has(periodId)) return;
+    const oldDate=period.joined_at.slice(0,10);
+    if(newDate>=oldDate){alert("Ngày mới phải sớm hơn ngày bắt đầu của giai đoạn đã chọn.");return;}
+    if(periods.some(p=>p!==period && (p.joined_at || "0000-00-00").slice(0,10)<oldDate &&
+      (p.left_at || "9999-99-99").slice(0,10)>newDate)){
+      alert("Ngày mới chồng lên một giai đoạn học trước đó.");return;
+    }
+    pendingEnrollmentStarts.add(periodId);
+    try {
+      const {data:payments,error:paymentError}=await sb.from("tuition_payments")
+        .select("month,locked_at,amount_paid").eq("student_id",studentId)
+        .gte("month",newDate.slice(0,7)+"-01").lte("month",oldDate.slice(0,7)+"-01");
+      if(paymentError) throw paymentError;
+      if((payments || []).some(p=>p.locked_at || Number(p.amount_paid)>0)){
+        alert("Khoảng ngày này có tháng đã chốt hoặc đã thu học phí. Hãy đối chiếu với kế toán trước khi sửa.");return;
+      }
+      const schedules=_cachedClass.class_schedules||[];
+      const rows=[];
+      const month=dateFromStr(newDate.slice(0,7)+"-01");
+      while(monthStart(month.getMonth(),month.getFullYear())<oldDate){
+        const m=month.getMonth(), y=month.getFullYear();
+        for(const item of generateStudentOccurrences(studentId,getSchedulesForMonth(schedules,m,y),m,y)){
+          const alreadyEnrolled=periods.some(p=>p!==period &&
+            (p.joined_at || "0000-00-00").slice(0,10)<=item.date &&
+            (p.left_at || "9999-99-99").slice(0,10)>=item.date);
+          if(item.date>=newDate && item.date<oldDate && !alreadyEnrolled) rows.push({
+            class_id:classId,student_id:studentId,date:item.date,status:"absent",
+            schedule_id:item.schedule_id,session_no:item.session_no,
+          });
+        }
+        month.setMonth(m+1);
+      }
+      if(rows.length){
+        const {error}=await sb.from("attendance").upsert(uniqueAttendanceRows(rows),
+          {onConflict:"class_id,student_id,date",ignoreDuplicates:true});
+        if(error) throw error;
+      }
+      let update=sb.from("class_students").update({joined_at:newDate+"T12:00:00+07:00"})
+        .eq("id",period.id).eq("class_id",classId).eq("student_id",studentId).eq("joined_at",period.joined_at);
+      update=period.left_at ? update.eq("left_at",period.left_at) : update.is("left_at",null);
+      const {data:saved,error}=await update.select("id").maybeSingle();
+      if(error) throw error;
+      if(!saved) throw new Error("Giai đoạn học đã thay đổi. Hãy tải lại và kiểm tra.");
+      if(_classId===classId){cvCloseAddStudent();await loadAndRender();}
+    } catch(error){alert("Không thể lưu ngày bắt đầu học: "+error.message);}
+    finally{pendingEnrollmentStarts.delete(periodId);}
   };
 
   window.cvConfirmEditStudentSchedule = async function(studentId, studentName){

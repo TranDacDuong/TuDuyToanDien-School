@@ -34,6 +34,21 @@ test('parent scope is preserved when using shared calculator', () => {
   const {input,build}=setup();
   assert.equal(build(input,{currentRole:'parent',parentStudentIds:new Set(['s1'])}).length,1);
 });
+test('enrollment periods yield one invoice line, deduplicate a shared lesson and default gaps to absent', () => {
+  const {input,build}=setup();
+  const [original]=input.classStudents;
+  input.trialReqs=[];
+  input.suppSessions=[];
+  input.classStudents=[{...original,left_at:'2026-10-08'},{...original,joined_at:'2026-10-08',left_at:'2026-10-08'},
+    {...original,joined_at:'2026-10-22'}];
+  const [row,...others]=build(input);
+  assert.equal(others.length,0);
+  assert.equal(row.attendanceDetails.length,5);
+  assert.equal(row.attendanceDetails.find(item=>item.date==='2026-10-15').status,'absent');
+  assert.equal(row.grossAmount,300);
+  input.attData.push({student_id:'s1',class_id:'c1',date:'2026-10-15',schedule_id:1,status:'present'});
+  assert.equal(build(input)[0].grossAmount,400);
+});
 test('both pages use same module and dashboard reads complete inputs without persisting', () => {
   const ops=fs.readFileSync('dashboard_ops.js','utf8'); const tuition=fs.readFileSync('tuition.js','utf8');
   assert.match(ops,/TuitionCalculation.buildRowsForMonth/);

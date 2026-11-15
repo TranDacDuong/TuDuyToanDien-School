@@ -12,10 +12,10 @@ test('stopped and rejoined memberships produce one row, retain periods and leave
  assert.equal(c.mergeClassStudentRows(merged)[0].enrollment_periods.length,2);
  assert.equal(c.mergeClassStudentRows([old,current,current]).length,1);
 });
-test('inactive gaps are not treated as continuous membership and historical months remain available',()=>{
+test('a roster row remains visible during an inactive month without marking the student present',()=>{
  const c=ctx(),s=c.mergeClassStudentRows([old,current])[0];
  for(const [day,expected] of [['2026-09-05',true],['2026-10-05',false],['2026-11-15',false],['2026-11-25',true]])assert.equal(c.isClassStudentEnrolledOn(s,day),expected);
- assert.equal(c.classStudentOverlapsMonth(s,'2026-10-01','2026-10-31'),false);
+ assert.equal(c.classStudentOverlapsMonth(s,'2026-10-01','2026-10-31'),true);
  assert.equal(c.classStudentOverlapsMonth(s,'2026-09-01','2026-09-30'),true);
 });
 test('same-day rejoin, repeated stops, trial metadata and different students keep one correct row each',()=>{
@@ -49,6 +49,33 @@ test('rejoin double-click inserts once, preserves existing attendance and keeps 
  release({data:{id:'new',joined_at:'2026-11-01'},error:null});await Promise.all([a,b]);
  assert.equal(c._cachedClass.students.length,1);assert.equal(c._cachedClass.students[0].enrollment_periods.length,2);
  assert.equal(attendance.status,'makeup');assert.equal(options.ignoreDuplicates,true);assert.equal(reloaded,1);
+});
+
+test('backdating updates the selected period and inserts only missing absences, unless payment is locked',async()=>{
+ const period={...current,joined_at:'2026-11-10'};
+ const fields={cvEnrollmentPeriod:{value:'new'},cvEnrollmentStart:{value:'2026-10-01',reportValidity:()=>true}};
+ const writes=[],alerts=[];
+ let locked=true;
+ const c=ctx({window:{},_role:'admin',_classId:'c',_studentScheduleLoadError:null,_cachedClass:{students:[period],class_schedules:[]},
+  document:{getElementById:id=>fields[id]},alert:message=>alerts.push(message),
+  dateFromStr:value=>new Date(value+'T12:00:00'),monthStart:(m,y)=>y+'-'+String(m+1).padStart(2,'0')+'-01',
+  getSchedulesForMonth:()=>[],generateStudentOccurrences:(_,s,m)=>[{date:m===9?'2026-10-15':'2026-11-05',schedule_id:1}],
+  uniqueAttendanceRows:rows=>rows,cvCloseAddStudent:()=>{},loadAndRender:async()=>{},
+  getSb:()=>({from:table=>{
+   const query={eq:()=>query,is:()=>query,select:()=>query,gte:()=>query,
+    lte:async()=>({data:locked?[{locked_at:'2026-10-30'}]:[]}),
+    upsert:async(rows,options)=>{writes.push({table,rows,options});return {};},
+    update:value=>{writes.push({table,value});return query;},maybeSingle:async()=>({data:{id:'new'}})};
+   return query;
+  }})});
+ vm.runInContext(take('  const pendingEnrollmentStarts=', '  window.cvConfirmEditStudentSchedule'),c);
+ await c.window.cvSaveEnrollmentStart('s');
+ assert.equal(writes.length,0);assert.equal(alerts.length,1);
+ locked=false;
+ await c.window.cvSaveEnrollmentStart('s');
+ assert.equal(writes[0].options.ignoreDuplicates,true);
+ assert.deepEqual(Array.from(writes[0].rows,r=>[r.date,r.status]),[['2026-10-15','absent'],['2026-11-05','absent']]);
+ assert.equal(writes[1].value.joined_at,'2026-10-01T12:00:00+07:00');
 });
 
 test('real attendance renderer shows one row across rejoin history and clicking writes one attendance record',async()=>{

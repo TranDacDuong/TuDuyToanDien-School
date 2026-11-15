@@ -202,30 +202,51 @@
 
     const processedStudentClasses = new Set();
     const rows = [];
-    (classStudents || []).forEach(cs => {
+    const enrollments = new Map();
+    for (const enrollment of classStudents || []) {
+      const key = `${enrollment.student_id}_${enrollment.class_id}`;
+      if (!enrollments.has(key)) enrollments.set(key, []);
+      enrollments.get(key).push(enrollment);
+    }
+    enrollments.forEach((periods, key) => {
+      const cs = periods.find(period => !period.is_trial) || periods[0];
       if (currentRole === "student" && cs.student_id !== currentUserId) return;
       if (currentRole === "parent" && !parentStudentIds.has(cs.student_id)) return;
       if (isStaffTuitionView() && currentRole !== "admin" && !canViewAllTuition() && !staffClassIds.has(cs.class_id)) return;
       const cls = classMap[cs.class_id];
       if (!cls) return;
 
-      // New in-class trials cannot leak into the supplementary-only fallback below.
-      if (cs.is_trial) { processedStudentClasses.add(`${cs.student_id}_${cs.class_id}`); return; }
-      const billingStart = cs.tuition_starts_on || "";
-      if (billingStart && billingStart > mEnd) { processedStudentClasses.add(`${cs.student_id}_${cs.class_id}`); return; }
+      const regularPeriods = periods.filter(period => !period.is_trial);
+      const billablePeriods = regularPeriods.map(period => ({
+        joined: (period.joined_at || "0000-00-00").slice(0, 10),
+        left: (period.left_at || "9999-99-99").slice(0, 10),
+        billingStart: period.tuition_starts_on || "",
+      })).filter(period => period.billingStart <= mEnd && period.billingStart <= period.left);
+      if (!billablePeriods.length) { processedStudentClasses.add(key); return; }
 
-      const joined = cs.joined_at ? cs.joined_at.slice(0, 10) : "0000-00-00";
-      const left = cs.left_at ? cs.left_at.slice(0, 10) : "9999-99-99";
+      const joined = billablePeriods.map(period => period.joined).sort()[0];
+      const left = billablePeriods.map(period => period.left).sort().at(-1);
       if (joined > mEnd || left < mStart) return;
-
-      processedStudentClasses.add(`${cs.student_id}_${cs.class_id}`);
+      if (cls.tuition_type === "per_month" &&
+          !billablePeriods.some(period => period.joined <= mEnd && period.left >= mStart)) return;
+      const canBillBeforeJoin = date => billablePeriods.some(period => period.joined === joined && period.billingStart <= date);
+      const enrolledOn = date => billablePeriods.some(period =>
+        period.joined <= date && period.billingStart <= date && date <= period.left
+      );
+      const isBeforeBillingStart = date => regularPeriods.some(period =>
+        (period.joined_at || "").slice(0, 10) <= date &&
+        date <= (period.left_at || "9999-99-99").slice(0, 10) &&
+        (period.tuition_starts_on || "") > date
+      ) && !enrolledOn(date);
+      processedStudentClasses.add(key);
 
       const schedules = cls.class_schedules || [];
       const chosenRows = chosenMap[`${cs.student_id}_${cs.class_id}`];
       const activeOccurrences = generateOccurrencesForStudent(schedules, ym, chosenRows).filter(item => {
-        if (billingStart && item.date < billingStart) return false;
+        if (isBeforeBillingStart(item.date)) return false;
         if (item.date > left) return false;
         if (item.date >= joined) return true;
+        if (!canBillBeforeJoin(item.date)) return false;
         const actualStatus = attendanceStatusFor(attMap, cs.student_id, cs.class_id, item);
         const isTrial = Boolean(
           trialDateMap[`${cs.student_id}_${cs.class_id}_${item.date}`] ||
@@ -240,7 +261,7 @@
         const scheduleId = Number(row.schedule_id || 0);
         const key = `${date}_${scheduleId}`;
         if (!date || occurrenceKeys.has(key) || date > left) return;
-        if (billingStart && date < billingStart) return;
+        if (isBeforeBillingStart(date) || (date < joined && !canBillBeforeJoin(date))) return;
         const isTrial = Boolean(
           trialDateMap[`${cs.student_id}_${cs.class_id}_${date}`] ||
           trialDateMap[`${cs.student_id}_${date}`]
@@ -273,7 +294,7 @@
         const overridden = Object.prototype.hasOwnProperty.call(attMap, `${attendanceKey}_${item.schedule_id}`)
           ? overrideMap[`${attendanceKey}_${item.schedule_id}`] : overrideMap[`${attendanceKey}_0`];
         let status = overridden && rawStatus ? rawStatus
-          : (rawStatus === "trial" || isTrial) ? "trial" : (rawStatus || (item.date < joined ? "absent" : "present"));
+          : (rawStatus === "trial" || isTrial) ? "trial" : (rawStatus || (enrolledOn(item.date) ? "present" : "absent"));
 
         if (status === "trial") trialCount++;
         else if (status === "present") present++;
@@ -307,7 +328,7 @@
       let suppTotalFee = 0;
 
       studentSupps.forEach(item => {
-        if (billingStart && item.date < billingStart) return;
+        if (isBeforeBillingStart(item.date) || (item.date < joined && !canBillBeforeJoin(item.date))) return;
         const sess = item.session;
         const st = item.student;
         const attStatus = st.attendance_status || "present";
