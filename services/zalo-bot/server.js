@@ -730,21 +730,47 @@ function startHistorySync(maxPages) {
   return historyController.start(maxPages);
 }
 
+let lastTuitionCommand = null;
+let tuitionCommandSequence = 0;
+
 async function handleTuitionNoticeCommand(message) {
-  if(!message.isSelf || message.type!==0) return;
+  if(READ_ONLY || !message.isSelf || message.type!==0) return;
   const id=String(message.data?.msgId||'');
   if(!id || !message.threadId) return;
-  let data;
+  const commandSequence = ++tuitionCommandSequence;
+  let month = null;
+  let status = 'error';
+  let reason = 'Không xử lý được lệnh. Kiểm tra kết nối hoặc thử lại sau.';
   try {
     const command=TuitionNoticeCommand.parseCommand(message.data?.content);
-    if(!command)return;
-    ({data}=await gatewayRequest({action:'queueTuitionCommand',args:{p_uid:String(message.threadId),p_month:command.month+'-01',p_external_id:id}}));
-  } catch(error){data={queued:0,reason:error.message};}
-  if(!data?.queued) {
-    const reason=data?.reason||'Không tạo thêm yêu cầu';console.warn('[ZaloBot] Lệnh học phí:',reason);
-    const own=zaloApi.getOwnId?.();
-    if(own) await localStore.send(`tuition-command-feedback:${message.threadId}:${id}`,{uid:String(own),reason},async()=>
-      requireSendAcknowledgement(await zaloApi.sendMessage('Không xếp hàng được lệnh #hocphi: '+reason,String(own)),0)).catch(error=>console.warn('[ZaloBot] Phản hồi lệnh học phí:',error.message));
+    if(command) {
+      month = command.month;
+      const {data}=await gatewayRequest({action:'queueTuitionCommand',args:{p_uid:String(message.threadId),p_month:month+'-01',p_external_id:id}});
+      if(data?.queued) {
+        status = 'queued';
+        reason = 'Đã xếp hàng gửi học phí.';
+        pendingWorkWakeups.add('dispatch');
+      } else {
+        status = 'not_queued';
+        reason = data?.reason === 'Đã thanh toán đủ hoặc đã có yêu cầu chờ gửi'
+          ? data.reason : 'Hệ thống không tạo thêm yêu cầu gửi.';
+      }
+    } else {
+      status = 'invalid_command';
+      reason = 'Dùng #hocphi hoặc #hocphi MM/YYYY.';
+    }
+  } catch(error) {
+    if(!month) {
+      status = 'invalid_command';
+      reason = 'Dùng #hocphi hoặc #hocphi MM/YYYY.';
+    } else {
+      if(error.message === 'Cuộc trò chuyện chưa liên kết đúng phụ huynh') reason = error.message;
+      console.warn('[ZaloBot] Lệnh học phí:', error.message);
+    }
+  }
+  if(commandSequence === tuitionCommandSequence) {
+    lastTuitionCommand = {status, reason, month, checkedAt: new Date().toISOString()};
+    console.info('[ZaloBot] Kết quả #hocphi:', status);
   }
   if(message.data.cliMsgId && typeof zaloApi.undo==='function') {
     await zaloApi.undo({msgId:id,cliMsgId:message.data.cliMsgId},String(message.threadId),0).catch(()=>console.warn('[ZaloBot] Không thu hồi được lệnh học phí; yêu cầu vẫn đã xếp hàng'));
@@ -1399,6 +1425,15 @@ app.get('/api/status', (req, res) => {
     sendPacing: { minimumIntervalSeconds: 10 },
     tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
+});
+
+app.get('/api/tuition-command-status', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const command = lastTuitionCommand;
+  res.type('text/plain').send(command
+    ? [command.reason, command.month && 'Tháng học phí: '+command.month,
+      'Thời điểm: '+new Date(command.checkedAt).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'})].filter(Boolean).join('\n')
+    : 'Chưa ghi nhận lệnh #hocphi từ khi bot khởi động.');
 });
 
 app.get('/api/zalo-diagnostics', async (req, res) => {
