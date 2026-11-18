@@ -87,7 +87,7 @@ test('database broadcasts no personal data, skips claim acknowledgements, preser
 test('production dispatcher waits an hour only when empty, continues delayed/failed sweeps and revisits tuition after its fairness turn',async()=>{
  let now=1000,retry=IDLE_CHECK_MS;const calls=[];
  const context=vm.createContext({Date:{now:()=>now},console,IDLE_CHECK_MS,Math,Number,
- gatewayBusy:false,zaloApi:{},listenerConnected:true,GATEWAY_URL:'yes',GATEWAY_TOKEN:'yes',campaignStatus:'idle',gatewayCooldown:{until:0},pendingIncoming:new Map(),
+ READ_ONLY:false,gatewayBusy:false,zaloApi:{},listenerConnected:true,GATEWAY_URL:'yes',GATEWAY_TOKEN:'yes',campaignStatus:'idle',gatewayCooldown:{until:0},pendingIncoming:new Map(),workDrainUntil:0,
  nextDispatchPollAt:0,nextAutomaticTuitionTickAt:Infinity,unifiedTuitionStreak:0,
  automaticTuitionScheduler:{schedule:()=>({allowed:false}),tick:async()=>({})},dispatchPacing:()=>({}),
  gatewayRequest:async body=>{calls.push(body.action);return body.action==='claimTuitionNotice'?{data:null,retryAfterMs:retry}:{job:null};}});

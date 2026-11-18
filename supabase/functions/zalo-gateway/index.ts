@@ -91,6 +91,25 @@ Deno.serve(async (request) => {
       if (payload.action==='claimTuitionNotice') return json(await rpc('claim_tuition_notification_wakeup',args));
       return json({data:await rpc(spec.name,args)});
     }
+    if (payload.action === 'queueLearningCommand') {
+      const args = payload.args;
+      if (!args || typeof args.p_uid !== 'string' || !/^\d{1,30}$/.test(args.p_uid)
+        || typeof args.p_external_id !== 'string' || !/^\d{1,40}$/.test(args.p_external_id)
+        || !['lichhoc','diemdanh','ketqua'].includes(args.p_kind)
+        || (args.p_kind === 'diemdanh' ? typeof args.p_month !== 'string'
+          || !/^20\d{2}-(0[1-9]|1[0-2])-01$/.test(args.p_month) : args.p_month !== null)) {
+        return json({error:'Invalid learning command'},400);
+      }
+      return json({data:await rpc('queue_zalo_learning_command',{
+        p_uid:args.p_uid,p_external_id:args.p_external_id,p_kind:args.p_kind,p_month:args.p_month,
+      })});
+    }
+    if (payload.action === 'validateLearningCommand') {
+      if (typeof payload.jobId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.jobId)) {
+        return json({error:'Invalid learning command job'},400);
+      }
+      return json({valid:await rpc('validate_zalo_learning_command',{p_job:payload.jobId})});
+    }
     if (payload.action === 'classGroupState') return json({data:await rpc('class_group_worker_state',{})});
     if (payload.action === 'claimClassGroup') return json({job:await rpc('claim_zalo_class_group_job',{})});
     if (payload.action === 'validateClassGroup') {
@@ -186,7 +205,7 @@ Deno.serve(async (request) => {
         typeof schedule.allowed !== "boolean" || (schedule.due && ![5, 10, 15].includes(schedule.due.slot)))) {
         return json({ error: "Invalid automatic tuition schedule" }, 400);
       }
-      const job = await rpc("claim_next_mindup_zalo_dispatch_with_automatic", {
+      const job = await rpc('claim_zalo_dispatch_with_learning_metadata', {
         p_spacing_seconds: pacing.spacingSeconds,
         p_batch_size: pacing.batchSize,
         p_batch_pause_seconds: pacing.batchPauseSeconds,
@@ -194,6 +213,12 @@ Deno.serve(async (request) => {
         p_slot: schedule?.due?.slot || 0,
         p_allowed: schedule?.allowed === true,
       });
+      if (job?.learning_command && payload.learningCommands !== true) {
+        await rpc('finish_mindup_zalo_message_v2', {
+          p_job_id:job.job_id,p_status:'failed',p_error:'Cần cập nhật bot trước khi gửi kết quả tra cứu.',
+        });
+        return json({job:null});
+      }
       return json({ job });
     }
     if (payload.action === "reserveAutomaticTuitionSlot") {

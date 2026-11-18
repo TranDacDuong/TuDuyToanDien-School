@@ -17,6 +17,7 @@ const { createSendPacer, installSendPacing, fetchWithDeadline } = require('./sen
 const { installReadOnly } = require('./zalo-read-only');
 const { sendNotification } = require('./tuition-notification');
 const TuitionNoticeCommand = require('../../tuition-notice');
+const { isLearningCommand, parseLearningCommand } = require('./learning-command');
 const { retryPreparation, sendTuitionQr } = require('./tuition-qr');
 const { LocalDatabase, eventKey } = require('./local-database');
 const { LocalStorageWorker } = require('./local-storage-worker');
@@ -212,7 +213,7 @@ async function syncGatewayOutbox() {
     }
     unifiedTuitionStreak=0;
     const { job } = await gatewayRequest({ action: 'claimDispatch', pacing: dispatchPacing(),
-      automaticSchedule: automaticTuitionScheduler.schedule() });
+      automaticSchedule: automaticTuitionScheduler.schedule(), learningCommands: true });
     if (!job) {
       nextDispatchPollAt = Date.now() + (yieldUnifiedTurn ? 500 : Math.max(10000,Math.min(IDLE_CHECK_MS,Number(tuition.retryAfterMs)||(Date.now()<workDrainUntil ? 10000 : IDLE_CHECK_MS))));
       return;
@@ -234,19 +235,24 @@ async function syncGatewayOutbox() {
     let acknowledgement;
     let media;
     try {
-      media = await prepareOverdueTuitionMedia(job.content) || await prepareScoreMessageMedia({ text: job.content, audience: 'parent', studentId: job.context_student_id },
+      media = job.learning_command ? {text:job.content,attachments:[],errors:[]}
+        : await prepareOverdueTuitionMedia(job.content) || await prepareScoreMessageMedia({ text: job.content, audience: 'parent', studentId: job.context_student_id },
         { browserChannel: process.platform === 'win32' ? 'msedge' : undefined, omitScoreTable: true });
       if (media.errors.length) throw new Error('Không tạo được ảnh bảng điểm/phổ điểm; chưa gửi tin');
       if (media.qrUrls) {
         const {valid}=await gatewayRequest({action:'validateOverdueTuition',jobId:job.job_id});
         if(!valid) throw new Error('Công nợ, mã QR hoặc liên kết đã thay đổi; bỏ qua lượt gửi quá hạn');
       }
-      const text = media.text.replace(/__(ACTION|EVALUATION)__[\s\S]*$/, '').trim();
+      const text = job.learning_command ? media.text : media.text.replace(/__(ACTION|EVALUATION)__[\s\S]*$/, '').trim();
       const messageId = await localStore.send(`web:${job.job_id}`, { uid: job.zalo_uid, text, attachments: media.attachments.length,
         ...(media.qrUrls ? {qrUrls:media.qrUrls} : {}) }, async () => {
+        const beforeSend = job.learning_command ? async () => {
+          const {valid}=await gatewayRequest({action:'validateLearningCommand',jobId:job.job_id});
+          if(!valid) throw new Error('Liên kết phụ huynh hoặc phạm vi học sinh đã thay đổi; chưa gửi tin.');
+        } : undefined;
         if (media.isScoreNotice) return sendScoreNotice({ api: zaloApi, store: localStore,
           key: `web:${job.job_id}`, uid: job.zalo_uid, text, content: job.content, attachments: media.attachments });
-        const sent = await zaloApi.sendMessage(media.attachments.length ? { msg: text, attachments: media.attachments } : text, job.zalo_uid);
+        const sent = await zaloApi.sendMessage(media.attachments.length ? { msg: text, attachments: media.attachments } : text, job.zalo_uid, undefined, beforeSend);
         return requireSendAcknowledgement(sent, media.attachments.length);
       });
       acknowledgement = { action: 'finish', jobId: job.job_id, status: 'sent',
@@ -646,6 +652,10 @@ function startGatewayListener() {
   zaloApi.listener.on('message', (message) => {
     if (zaloApi !== listeningApi) return;
     if (message.isSelf && message.type===0) {
+      if(isLearningCommand(message.data?.content)) {
+        handleLearningCommand(message).catch(error=>console.warn('[ZaloBot] Lệnh tra cứu:',error.message));
+        return;
+      }
       if(typeof message.data?.content==='string' && /^#hocphi(?:\s|$)/i.test(message.data.content.trim())) {
         handleTuitionNoticeCommand(message).catch(error=>console.error('[ZaloBot] Lệnh học phí:',error.message));
         return;
@@ -685,6 +695,7 @@ function messageTimestamp(value) {
 }
 
 function queueZaloMessage(message, isHistory) {
+  if (message?.isSelf && message.type === 0 && isLearningCommand(message.data?.content)) return false;
   if(message.isSelf && typeof message.data?.content==='string' && /^#hocphi(?:\s|$)/i.test(message.data.content.trim())) return false;
   if(message?.type===1){
     const payload=encodeGroup(message,classGroupUids);if(!payload)return false;payload.isHistory=isHistory===true;
@@ -728,6 +739,43 @@ function queueZaloUpdate(kind,event) {
 
 function startHistorySync(maxPages) {
   return historyController.start(maxPages);
+}
+
+let lastLearningCommand = 'Chưa nhận lệnh tra cứu từ khi bot khởi động.';
+let learningCommandSequence = 0;
+
+async function handleLearningCommand(message) {
+  if (READ_ONLY || !message.isSelf || message.type !== 0) return;
+  const sequence = ++learningCommandSequence;
+  const command = parseLearningCommand(message.data?.content);
+  const uid = String(message.threadId || '');
+  const id = String(message.data?.msgId || '');
+  let status = 'Dùng #lichhoc, #diemdanh, #diemdanh11, #diemdanh 11/2026 hoặc #ketqua.';
+  if (command && /^\d{1,30}$/.test(uid) && /^\d{1,40}$/.test(id)) {
+    try {
+      const {data} = await gatewayRequest({action:'queueLearningCommand',
+        args:{p_uid:uid,p_external_id:id,p_kind:command.kind,p_month:command.month}});
+      const outcomes = {
+        queued:'Đã xếp hàng gửi kết quả.',
+        duplicate:'Lệnh này đã được xử lý.',
+        not_linked:'Cuộc trò chuyện chưa liên kết đúng phụ huynh.',
+        no_data:'Chưa có dữ liệu phù hợp để gửi.',
+        too_long:'Kết quả quá dài để gửi trong một tin.',
+      };
+      status = outcomes[data?.status] || 'Chưa xếp hàng được kết quả.';
+      if (data?.status === 'queued') pendingWorkWakeups.add('dispatch');
+    } catch (error) {
+      console.warn('[ZaloBot] Lệnh tra cứu:',error.message);
+      status = 'Không xử lý được lệnh. Kiểm tra gateway hoặc thử lại sau.';
+    }
+  }
+  if (sequence === learningCommandSequence) {
+    lastLearningCommand = status + '\n' + new Date().toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh'});
+  }
+  if (uid && id && message.data?.cliMsgId && typeof zaloApi?.undo === 'function') {
+    await zaloApi.undo({msgId:id,cliMsgId:message.data.cliMsgId},uid,0)
+      .catch(()=>console.warn('[ZaloBot] Không thu hồi được lệnh tra cứu.'));
+  }
 }
 
 let lastTuitionCommand = null;
@@ -1425,6 +1473,11 @@ app.get('/api/status', (req, res) => {
     sendPacing: { minimumIntervalSeconds: 10 },
     tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
+});
+
+app.get('/api/learning-command-status', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('text/plain').send(lastLearningCommand);
 });
 
 app.get('/api/tuition-command-status', (req, res) => {
