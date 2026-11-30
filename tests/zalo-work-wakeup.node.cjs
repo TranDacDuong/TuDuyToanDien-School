@@ -90,7 +90,7 @@ test('production dispatcher waits an hour only when empty, continues delayed/fai
  READ_ONLY:false,gatewayBusy:false,zaloApi:{},listenerConnected:true,GATEWAY_URL:'yes',GATEWAY_TOKEN:'yes',campaignStatus:'idle',gatewayCooldown:{until:0},pendingIncoming:new Map(),workDrainUntil:0,
  nextDispatchPollAt:0,nextAutomaticTuitionTickAt:Infinity,unifiedTuitionStreak:0,
  automaticTuitionScheduler:{schedule:()=>({allowed:false}),tick:async()=>({})},dispatchPacing:()=>({}),
- gatewayRequest:async body=>{calls.push(body.action);return body.action==='claimTuitionNotice'?{data:null,retryAfterMs:retry}:{job:null};}});
+ gatewayRequest:async body=>{calls.push(body.action);return body.action==='claimTuitionNoticeV3'?{data:null,retryAfterMs:retry}:{job:null};}});
  vm.runInContext(take('async function syncGatewayOutbox()', 'async function sendQueuedAutomaticTuition('),context);
  await context.syncGatewayOutbox();assert.equal(context.nextDispatchPollAt,now+IDLE_CHECK_MS);
  now+=10000;await context.syncGatewayOutbox();assert.equal(calls.length,2);
