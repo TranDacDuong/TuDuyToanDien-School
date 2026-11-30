@@ -15,6 +15,18 @@ const scheduleEffectiveMonth = document.getElementById("schedule_effective_month
 const scheduleEffectiveMonthWrap = document.getElementById("scheduleEffectiveMonthWrap");
 
 let editingClassId = null;
+let editingTuitionHistory = [];
+let classSavePending = false;
+const tuitionEffectiveMonth = document.getElementById("tuitionEffectiveMonth");
+const tuitionHistoryWrap = document.getElementById("tuitionHistoryWrap");
+
+function showTuitionRate(){
+  const cls=window.TuitionCalculation.classRateForMonth({tuition_history:editingTuitionHistory},tuitionEffectiveMonth.value);
+  tuitionType.value=cls.tuition_type || "per_session";
+  tuitionFee.value=cls.tuition_fee ?? 0;
+  if(makeupFee) makeupFee.value=cls.makeup_fee ?? "";
+}
+tuitionEffectiveMonth?.addEventListener("change",showTuitionRate);
 let selectedTeacherIds = new Set(); // giáo viên được chọn
 let editingSchedules = [];
 
@@ -359,20 +371,42 @@ gradeSelect.onchange = () => loadSubjects(gradeSelect.value);
 ══════════════════════════════════════════════ */
 form.onsubmit = async (e) => {
   e.preventDefault();
+  if(classSavePending) return;
+  classSavePending=true;
+  try {
   const sb = getSb();
 
   const class_name   = form.class_name.value.trim();
   const grade_id     = gradeSelect.value;
   const subject_id   = subjectSelect.value;
   const tuition_type = tuitionType.value;
-  const tuition_fee  = parseInt(tuitionFee.value || 0);
-  const makeup_fee   = makeupFee?.value ? parseInt(makeupFee.value) : null;
+  const tuition_fee  = Number(tuitionFee.value || 0);
+  const makeup_fee   = makeupFee?.value ? Number(makeupFee.value) : null;
+  if(!Number.isSafeInteger(tuition_fee) || tuition_fee<0 || tuition_fee>1000000000 ||
+    (makeup_fee!==null && (!Number.isSafeInteger(makeup_fee) || makeup_fee<0 || makeup_fee>1000000000))){
+    alert("Học phí phải là số nguyên từ 0 đến 1.000.000.000đ.");return;
+  }
   const sessions_per_week = Math.max(1, Math.min(7, parseInt(sessionsPerWeek?.value || 1, 10) || 1));
 
   let classId;
 
   if(editingClassId){
-    await sb.from("classes").update({ class_name, grade_id, subject_id, tuition_type, tuition_fee, makeup_fee, sessions_per_week }).eq("id", editingClassId);
+    const month=tuitionEffectiveMonth.value;
+    if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)){alert("Chọn tháng áp dụng học phí.");return;}
+    const oldRate=window.TuitionCalculation.classRateForMonth({tuition_history:editingTuitionHistory},month);
+    if(oldRate.tuition_type!==tuition_type || Number(oldRate.tuition_fee)!==tuition_fee ||
+      (oldRate.makeup_fee==null ? null : Number(oldRate.makeup_fee))!==makeup_fee){
+      const reason=document.getElementById("tuitionRateReason").value.trim();
+      if(!reason){alert("Nhập lý do thay đổi học phí.");return;}
+      if(!confirm("Áp dụng mức học phí mới từ tháng "+month+" đến trước mốc thay đổi tiếp theo?\n"+
+        "Tháng đã thu hoặc đã chốt sẽ giữ mức phí cũ. Anh/chị có thể xem chênh lệch và xác nhận tính lại trong trang Học phí.")) return;
+      const {data,error}=await sb.rpc("save_class_tuition_rate",{p_class:editingClassId,p_month:month+"-01",
+        p_type:tuition_type,p_fee:tuition_fee,p_makeup:makeup_fee,p_expected_history:editingTuitionHistory,p_reason:reason});
+      if(error) throw error;
+      editingTuitionHistory=data.history || editingTuitionHistory;
+    }
+    const {error}=await sb.from("classes").update({ class_name, grade_id, subject_id, sessions_per_week }).eq("id", editingClassId);
+    if(error) throw error;
     classId = editingClassId;
   } else {
     const {data, error} = await sb.from("classes").insert([{ class_name, grade_id, subject_id, tuition_type, tuition_fee, makeup_fee, sessions_per_week }]).select("id").single();
@@ -561,6 +595,8 @@ form.onsubmit = async (e) => {
   alert("Đã lưu lớp ✓");
   document.getElementById("createClassPopup").classList.add("hidden");
   if(window.loadMyClasses) window.loadMyClasses();
+  } catch(error){alert("Không lưu được lớp: "+error.message);}
+  finally{classSavePending=false;}
 };
 
 /* ══════════════════════════════════════════════
@@ -568,6 +604,8 @@ form.onsubmit = async (e) => {
 ══════════════════════════════════════════════ */
 window.resetClassForm = function(){
   editingClassId = null;
+  editingTuitionHistory=[];
+  if(tuitionHistoryWrap) tuitionHistoryWrap.style.display="none";
   editingSchedules = [];
   selectedTeacherIds = new Set();
   form.reset();
@@ -590,15 +628,22 @@ window.fillEditClass = async function(classId){
   editingSchedules = schedules || [];
   if(scheduleEffectiveMonth) scheduleEffectiveMonth.value = currentMonthValue();
   if(scheduleEffectiveMonthWrap) scheduleEffectiveMonthWrap.style.display = "";
+  if(!cls?.tuition_history?.length){alert("Cần cập nhật lịch sử học phí trên hệ thống trước khi sửa lớp.");return;}
+  editingTuitionHistory=cls.tuition_history;
+  tuitionEffectiveMonth.value=currentMonthValue();
+  tuitionHistoryWrap.style.display="";
+  document.getElementById("tuitionRateReason").value="";
+  document.getElementById("tuitionHistorySummary").textContent=editingTuitionHistory.map(rate=>
+    (rate.effective_from==="0001-01-01" ? "Mức ban đầu" : "Từ tháng "+rate.effective_from.slice(0,7))+
+    ": "+Number(rate.tuition_fee||0).toLocaleString("vi-VN")+"đ ("+
+    ({per_session:"buổi",per_month:"tháng",per_course:"khóa"}[rate.tuition_type])+")").join("\n");
 
   /* Load form fields */
   form.class_name.value  = cls.class_name;
   gradeSelect.value      = cls.grade_id;
   await loadSubjects(cls.grade_id);
   subjectSelect.value    = cls.subject_id;
-  tuitionType.value      = cls.tuition_type;
-  tuitionFee.value       = cls.tuition_fee;
-  if(makeupFee) makeupFee.value = cls.makeup_fee || "";
+  showTuitionRate();
   if(sessionsPerWeek) sessionsPerWeek.value = cls.sessions_per_week || Math.max(1, ...((schedules || []).map(s => Number(s.session_no || 1))));
 
   /* Load schedules */

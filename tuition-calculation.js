@@ -134,6 +134,12 @@
     return { billableSessions, feePerSession, amount, noteCalc };
   }
 
+  function classRateForMonth(cls, ym, history = cls.tuition_history) {
+    const eligible = (history || []).filter(rate => rate.effective_from <= ym + '-01');
+    const rate = eligible.sort((a,b) => b.effective_from.localeCompare(a.effective_from))[0];
+    return rate ? {...cls,tuition_type:rate.tuition_type,tuition_fee:rate.tuition_fee,makeup_fee:rate.makeup_fee} : cls;
+  }
+
   function buildRowsForMonth({ ym, classes, classStudents, attData, chosenSchedules, trialReqs, suppSessions, payments = {}, billingMode = "actual" }, viewer = {}) {
     const { currentRole = "admin", currentUserId = null, parentStudentIds = new Set(),
       staffClassIds = new Set(), parentContactMap = {}, isStaffTuitionView = () => false,
@@ -213,8 +219,10 @@
       if (currentRole === "student" && cs.student_id !== currentUserId) return;
       if (currentRole === "parent" && !parentStudentIds.has(cs.student_id)) return;
       if (isStaffTuitionView() && currentRole !== "admin" && !canViewAllTuition() && !staffClassIds.has(cs.class_id)) return;
-      const cls = classMap[cs.class_id];
-      if (!cls) return;
+      const baseClass = classMap[cs.class_id];
+      if (!baseClass) return;
+      const snapshot = payments[cs.student_id]?.tuition_rate_snapshots?.[cs.class_id];
+      const cls = classRateForMonth(baseClass, ym, viewer.useLatestRates ? baseClass.tuition_history : snapshot || baseClass.tuition_history);
 
       const regularPeriods = periods.filter(period => !period.is_trial);
       const billablePeriods = regularPeriods.map(period => ({
@@ -384,6 +392,7 @@
       rows.push({
         studentId: cs.student_id,
         classId: cs.class_id,
+        rateHistory: baseClass.tuition_history,
         studentName: cs.user?.full_name || "—",
         phone: canViewStudentPhone() ? (cs.user?.phone || "") : "",
         rawPhone: cs.user?.phone || "",
@@ -461,15 +470,23 @@
       });
     });
 
-    return discounts.apply(rows.map(row => {
+    const result = discounts.apply(rows.map(row => {
       const payment = payments[row.studentId];
       if (!payment?.locked_at || String(payment.month).slice(0, 7) !== row.ym) return row;
       const component = payment.gross_components?.find(c => c.class_id === row.classId);
       return { ...row, frozenPercent: Number(component?.percent || 0) };
     }), viewer.discountRules || []);
+    if (!viewer.useLatestRates && Object.values(payments).some(payment => Object.keys(payment.tuition_rate_snapshots || {}).length)) {
+      const latest = buildRowsForMonth({ym,classes,classStudents,attData,chosenSchedules,trialReqs,suppSessions,payments,billingMode},
+        {...viewer,useLatestRates:true});
+      const proposed = new Map(latest.map(row => [row.studentId+'_'+row.classId,row]));
+      return result.map(row => ({...row, rateProposal: payments[row.studentId]?.tuition_rate_snapshots?.[row.classId]
+        ? proposed.get(row.studentId+'_'+row.classId) : undefined}));
+    }
+    return result;
   }
 
 
-  if (isNode) module.exports = { buildRowsForMonth };
-  else window.TuitionCalculation = { buildRowsForMonth };
+  if (isNode) module.exports = { buildRowsForMonth, classRateForMonth };
+  else window.TuitionCalculation = { buildRowsForMonth, classRateForMonth };
 })();

@@ -317,6 +317,7 @@
 
   /* Kiểm tra liệu điểm danh đã thay đổi sau khi chốt */
   function isRecalcNeeded(group) {
+    if((group.classes || []).some(row=>row.rateProposal)) return true;
     const payment = paymentMap[group.studentId];
     if (!payment || !payment.locked_snapshot) return false;
     const snap = payment.locked_snapshot;
@@ -1161,7 +1162,7 @@ Nhập số tiền hoàn lại (>0):`,
       }
 
       let classesQuery = sb.from("classes")
-        .select(`id, class_name, tuition_fee, tuition_type, makeup_fee,
+        .select(`id, class_name, tuition_fee, tuition_type, makeup_fee, tuition_history,
                  class_schedules(id, session_no, weekday, start_time, end_time, effective_from)`)
         .eq("hidden", false);
       let studentsQuery = sb.from("class_students")
@@ -1335,6 +1336,8 @@ Nhập số tiền hoàn lại (>0):`,
       }
       g.classes.push({
         classId:          r.classId,
+        rateProposal:     r.rateProposal,
+        rateHistory:      r.rateHistory,
         className:        r.className,
         tuitionType:      r.tuitionType,
         tuitionFee:       r.tuitionFee,
@@ -1425,7 +1428,7 @@ Nhập số tiền hoàn lại (>0):`,
       { data: chosenSchedules, error: e3 },
     ] = await Promise.all([
       sb.from("classes")
-        .select(`id, class_name, tuition_fee, tuition_type, makeup_fee,
+        .select(`id, class_name, tuition_fee, tuition_type, makeup_fee, tuition_history,
                  class_schedules(id, session_no, weekday, start_time, end_time, effective_from)`)
         .eq("hidden", false),
       sb.from("class_students")
@@ -1572,6 +1575,8 @@ Nhập số tiền hoàn lại (>0):`,
       }
       g.classes.push({
         classId:       r.classId,
+        rateProposal:  r.rateProposal,
+        rateHistory:   r.rateHistory,
         className:     r.className, tuitionType:      r.tuitionType,
         tuitionFee:    r.tuitionFee, makeupFee:        r.makeupFee,
         scheduleLabel: r.scheduleLabel,
@@ -2010,6 +2015,25 @@ Nhập số tiền hoàn lại (>0):`,
     }
     const g = getStudentGroup(studentId);
     if (!g) return;
+    const rateGroup=grouped.find(row=>row.studentId===studentId) || g;
+    if(rateGroup.classes.some(row=>row.rateProposal)){
+      const proposed=rateGroup.classes.map(row=>row.rateProposal || row);
+      const newAmount=proposed.reduce((total,row)=>total+Number(row.amount||0),0);
+      const paid=Number(paymentMap[studentId]?.amount_paid||0);
+      if(!confirm("Điều chỉnh học phí "+g.studentName+" tháng "+ym+"?\n"+
+        "Đang dùng: "+fmt(rateGroup.amount)+"đ\nTheo mức mới: "+fmt(newAmount)+"đ\n"+
+        "Chênh lệch: "+fmt(newAmount-rateGroup.amount)+"đ\nĐã thu: "+fmt(paid)+"đ\n"+
+        "Còn thiếu (+) / dư (-) sau điều chỉnh: "+fmt(newAmount-paid)+"đ")) return;
+      const {error}=await getSb().rpc("confirm_tuition_rate_adjustment",{
+        p_student:studentId,p_month:ym+"-01",p_expected_snapshots:paymentMap[studentId].tuition_rate_snapshots,
+        p_expected_paid:paid,p_expected_due:Number(paymentMap[studentId].amount_due),
+        p_rows:proposed.map(row=>({class_id:row.classId,history:row.rateHistory,amount:row.amount,gross_amount:row.grossAmount ?? row.amount,
+          percent:row.discountPercent||0,present:row.present,absent:row.absent,makeup:row.makeup})),
+      });
+      if(error){alert("Không điều chỉnh được: "+error.message);return;}
+      await loadTuition();
+      return;
+    }
     if (!confirm(`Tính lại học phí cho ${g.studentName} theo điểm danh hiện tại?`)) return;
     const snapshot = {
       amount: g.amount,

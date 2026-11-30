@@ -109,6 +109,7 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   const calculation = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION public.scheduled_tuition_components'),
     migration.indexOf('CREATE OR REPLACE FUNCTION public.tuition_notice_context'));
   await db.exec(calculation);
+  await db.exec("SET timezone='Asia/Ho_Chi_Minh'" );
   const student = '00000000-0000-0000-0000-000000000001';
   const cls = '00000000-0000-0000-0000-000000000002';
   await db.query("INSERT INTO classes VALUES($1,false,'per_session',100000)", [cls]);
@@ -120,7 +121,7 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   await db.query(`INSERT INTO tuition_payments(student_id,month,amount_due,amount_paid,note)
     VALUES($1,date_trunc('month',now()),1,123456,'manual credit')`, [student]);
   await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");
-  if (new Date().toISOString().slice(0, 7) < '2026-12') {
+  if (new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit'}).format(new Date()) < '2026-12') {
     assert.equal((await db.query("SELECT amount_due FROM tuition_payments")).rows[0].amount_due, '1');
     await db.exec(calculation.replace("date '2026-12-01'", "date '2000-01-01'"));
     await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");

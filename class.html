@@ -513,6 +513,13 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgb
         <div><label>Học phí</label><input id="tuition_fee" type="number"/></div>
         <div><label>Học phí học bù</label><input id="makeup_fee" type="number" placeholder="Để trống = giống học phí"/></div>
       </div>
+      <div id="tuitionHistoryWrap" style="display:none;margin-top:12px">
+        <label for="tuitionEffectiveMonth">Tháng áp dụng học phí</label>
+        <input id="tuitionEffectiveMonth" type="month" min="2000-01">
+        <label for="tuitionRateReason">Lý do thay đổi học phí</label>
+        <input id="tuitionRateReason" type="text" maxlength="500">
+        <p id="tuitionHistorySummary" style="white-space:pre-line;font-size:.85rem"></p>
+      </div>
 
       <div style="margin-top:12px">
         <label>Số buổi/tuần</label>
@@ -584,7 +591,9 @@ input:focus, select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgb
 <script src="word-question-content.js"></script>
 <script src="makeup-learning.js?v=20261104-1"></script>
 <script src="./class_init.js?v=20261104-makeup1"></script>
-<script src="./class_create.js?v=20260615-staff-pickers1"></script>
+<script src="./tuition-discounts.js?v=20261201-rate-history"></script>
+<script src="./tuition-calculation.js?v=20261201-rate-history"></script>
+<script src="./class_create.js?v=20261201-rate-history"></script>
 <script src="./class_list.js?v=20261002-permissions2"></script>
 <script src="./ai_solution.js"></script>
 <script src="./review_helper.js"></script>
