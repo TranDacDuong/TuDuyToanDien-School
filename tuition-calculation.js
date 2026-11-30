@@ -134,7 +134,7 @@
     return { billableSessions, feePerSession, amount, noteCalc };
   }
 
-  function buildRowsForMonth({ ym, classes, classStudents, attData, chosenSchedules, trialReqs, suppSessions, payments = {} }, viewer = {}) {
+  function buildRowsForMonth({ ym, classes, classStudents, attData, chosenSchedules, trialReqs, suppSessions, payments = {}, billingMode = "actual" }, viewer = {}) {
     const { currentRole = "admin", currentUserId = null, parentStudentIds = new Set(),
       staffClassIds = new Set(), parentContactMap = {}, isStaffTuitionView = () => false,
       canViewAllTuition = () => true, canViewStudentPhone = () => false } = viewer;
@@ -256,6 +256,9 @@
         occurrenceKeys.add(key);
       });
       activeOccurrences.sort((a, b) => a.date.localeCompare(b.date) || Number(a.schedule_id || 0) - Number(b.schedule_id || 0));
+      const scheduledSessions = activeOccurrences.filter(item =>
+        !item.from_attendance_only && item.date >= joined
+      ).length;
       const totalSessions = activeOccurrences.length;
 
       const daysMap = {1:"T2",2:"T3",3:"T4",4:"T5",5:"T6",6:"T7",7:"CN"};
@@ -308,7 +311,7 @@
         const sess = item.session;
         const st = item.student;
         const attStatus = st.attendance_status || "present";
-        const isCharged = ["present", "late"].includes(attStatus);
+        const isCharged = billingMode === "scheduled" || ["present", "late"].includes(attStatus);
         const fee = Number(st.tuition_fee ?? sess.fee_per_student ?? 0);
 
         if (isCharged) {
@@ -330,16 +333,20 @@
       const firstRegularOn = attendanceDetails.find(detail =>
         detail.status === "present" || detail.status === "makeup"
       )?.date || null;
-      const trialOnly = trialCount > 0 && !firstRegularOn;
+      const scheduled = billingMode === "scheduled";
+      const trialOnly = !scheduled && trialCount > 0 && !firstRegularOn;
       const { billableSessions, feePerSession, amount: baseAmount, noteCalc: baseNote } = calcTuition({
         tuition_type: cls.tuition_type,
         tuition_fee: cls.tuition_fee,
         makeup_fee: cls.makeup_fee,
-        present, absent, makeup, totalSessions: Math.max(0, totalSessions - trialCount),
+        present: scheduled ? scheduledSessions : present,
+        absent: scheduled ? 0 : absent,
+        makeup: scheduled ? 0 : makeup,
+        totalSessions: scheduled ? scheduledSessions : Math.max(0, totalSessions - trialCount),
       });
 
-      const finalAmount = trialOnly ? 0 : baseAmount + suppTotalFee;
-      let noteCalc = trialOnly ? "Học thử miễn phí" : baseNote;
+      const finalAmount = trialOnly ? 0 : (scheduled && !scheduledSessions ? 0 : baseAmount) + suppTotalFee;
+      let noteCalc = scheduled ? "Theo lịch học trong tháng" : trialOnly ? "Học thử miễn phí" : baseNote;
       if (!trialOnly && suppTotalFee > 0) {
         noteCalc = (noteCalc ? `${noteCalc} • ` : "") + `Dạy bổ sung (${suppCount} buổi): +${fmt(suppTotalFee)}đ`;
       }
@@ -365,7 +372,7 @@
         tuitionFee: cls.tuition_fee,
         makeupFee: cls.makeup_fee,
         scheduleLabel,
-        totalSessions, present, absent, makeup, trialCount,
+        totalSessions, scheduledSessions, present, absent, makeup, trialCount,
         suppCount, suppTotalFee,
         attendanceDetails,
         billableSessions: trialOnly ? 0 : billableSessions,
@@ -392,7 +399,7 @@
         const sess = item.session;
         const st = item.student;
         const attStatus = st.attendance_status || "present";
-        const isCharged = ["present", "late"].includes(attStatus);
+        const isCharged = billingMode === "scheduled" || ["present", "late"].includes(attStatus);
         const fee = Number(st.tuition_fee ?? sess.fee_per_student ?? 0);
 
         if (isCharged) {

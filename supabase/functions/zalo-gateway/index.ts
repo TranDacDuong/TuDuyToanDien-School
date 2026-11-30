@@ -51,6 +51,18 @@ Deno.serve(async (request) => {
 
   try {
     const payload = await request.json();
+    if (payload.action === 'monthlyAttendanceTick') {
+      return json({ data: await rpc('monthly_attendance_worker_tick', {}) });
+    }
+    if (payload.action === 'claimTuitionNoticeV3') {
+      const args = payload.args;
+      if (!args || typeof args.p_allowed !== 'boolean' || ![0, 5, 10, 15].includes(args.p_slot)) {
+        return json({ error: 'Invalid tuition schedule' }, 400);
+      }
+      return json(await rpc('claim_tuition_notification_protocol_v3', {
+        p_allowed: args.p_allowed, p_slot: args.p_slot
+      }));
+    }
     if (payload.action === 'workWakeupConfig') {
       const url = Deno.env.get('SUPABASE_PUBLIC_URL') || Deno.env.get('SUPABASE_URL');
       const anonKey = Deno.env.get('SUPABASE_ANON_KEY');

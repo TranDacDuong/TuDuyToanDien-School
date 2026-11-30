@@ -54,7 +54,7 @@
           const canonical=await rpc('preview_tuition_notification',{p_parent:state.parent,p_month:month+'-01',p_students:[student.id]});
           if(!canonical)throw Error('Đã thanh toán đủ hoặc chưa có công nợ được lưu đến tháng '+month+'.');
           const context=canonical.billing_context;
-          const canonicalRows=window.TuitionCalculation.buildRowsForMonth({...context,ym:month,payments:Object.fromEntries((context.payments||[]).map(p=>[p.student_id,p]))},{discountRules:context.discountRules||[]});
+          const canonicalRows=window.TuitionCalculation.buildRowsForMonth({...context,ym:month,billingMode:'scheduled',payments:Object.fromEntries((context.payments||[]).map(p=>[p.student_id,p]))},{discountRules:context.discountRules||[]});
           const notice=window.TuitionNotice.build({...canonical,rows:canonicalRows});
           const content=notice.text;
           const qr=notice.students[0].qrUrl;

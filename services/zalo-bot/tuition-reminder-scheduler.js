@@ -125,7 +125,7 @@ function buildTrialTuitionBasis(context, month) {
   return [...groups].map(([student_id, components]) => ({ student_id, components }));
 }
 
-function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarDay, stopRequested = () => false, refreshTrialBasis }) {
+function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarDay, stopRequested = () => false, refreshTrialBasis, refreshMonthlyAttendance }) {
   if (typeof rpc !== 'function') throw new TypeError('rpc required');
   async function call(name, args) {
     const result = await rpc(name, args);
@@ -175,6 +175,7 @@ function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarD
   }
   let busy = false;
   let trialBasisDate = null;
+  let attendanceDate = null;
   return {
     schedule: () => plan(clock(), convert),
     dispatchClaimed,
@@ -183,6 +184,11 @@ function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarD
       if (busy) return { skipped: 'busy' };
       busy = true;
       try {
+        const today = vnDate(clock());
+        if (refreshMonthlyAttendance && isSendingTime(clock()) && attendanceDate !== today) {
+          await refreshMonthlyAttendance();
+          attendanceDate = today;
+        }
         const current = plan(clock(), convert);
         if (!current.allowed || !current.due) return { queued: 0 };
         if (refreshTrialBasis && trialBasisDate !== current.today) {

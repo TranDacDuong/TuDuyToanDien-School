@@ -7,7 +7,7 @@ Tổng số tiền: {SoTien}đ bao gồm học phí của {CacThang}.
 Ngân hàng: {TenNganHang}
 Số tài khoản: {SoTaiKhoan}
 Nội dung chuyển khoản: {NoiDungCK}
-Gửi kèm: {AnhDinhKem} (mỗi ảnh kèm theo số tiền trong từng tháng) và ảnh QR chuyển khoản chung.`;
+Gửi kèm: {AnhDinhKem}.`;
   const fmt = value => new Intl.NumberFormat('vi-VN').format(Math.round(value));
   function render(item, ym, bank, template = DEFAULT_TEMPLATE) {
     const [year, month] = ym.split('-');
@@ -16,7 +16,7 @@ Gửi kèm: {AnhDinhKem} (mỗi ảnh kèm theo số tiền trong từng tháng)
     const labels=months.map(m=>sameYear?String(Number(m.slice(5))):`${Number(m.slice(5))}/${m.slice(0,4)}`);
     const values = {TenHS:item.studentName || '',TenPH:item.parentName || 'Quý phụ huynh',
       Thang:String(Number(month)),Nam:year,TenLop:item.className || '',SoBuoi:String(item.sessionsCount || 0),
-      CacThang:`${labels.length>1?'các tháng':'tháng'} ${labels.join(', ')}`,AnhDinhKem:labels.map(m=>`Ảnh điểm danh tháng ${m}`).join(', '),
+      CacThang:`${labels.length>1?'các tháng':'tháng'} ${labels.join(', ')}`,AnhDinhKem:'Phiếu học phí tổng hợp và mã QR thanh toán',
       SoTien:fmt(item.remaining),HanDong:`15/${month}/${year}`,TenNganHang:bank.bankName,
       SoTaiKhoan:bank.account,NoiDungCK:item.transferMemo || ''};
     let content = (template || DEFAULT_TEMPLATE).replace(/\{(TenHS|TenPH|Thang|Nam|TenLop|SoBuoi|SoTien|HanDong|TenNganHang|SoTaiKhoan|NoiDungCK|CacThang|AnhDinhKem)\}/g, (_,key)=>values[key]);

@@ -628,23 +628,13 @@
     paymentMap[studentId] = data;
   }
 
-  async function carryOverTuitionPayment(studentId, sourceYm, surplusAmount, paidAt) {
-    const surplus = Math.max(0, Math.round(Number(surplusAmount) || 0));
-    if (!studentId || !surplus) return null;
-    const nextYm = addMonths(sourceYm, 1);
-    const existingNext = await fetchPaymentRecord(studentId, nextYm);
-    const nextPaid = Number(existingNext.amount_paid || 0) + surplus;
-    const currentNote = String(existingNext.note || "").trim();
-    const carryNote = `Chuyển dư từ học phí tháng ${sourceYm}: ${fmt(surplus)}đ`;
-    const note = currentNote && !currentNote.includes(carryNote)
-      ? `${currentNote}\n${carryNote}`
-      : (currentNote || carryNote);
-    return upsertPaymentRecord(studentId, nextYm, {
-      amount_due: existingNext.amount_due || 0,
-      amount_paid: nextPaid,
-      paid_at: paidAt || new Date().toISOString(),
-      note,
-    }, existingNext);
+  async function carryOverTuitionPayment(studentId, sourceYm, amountDue, expectedPaid) {
+    const { data, error } = await getSb().rpc("transfer_tuition_surplus", {
+      p_student: studentId, p_month: ymToDate(sourceYm),
+      p_expected_paid: Number(expectedPaid), p_amount_due: Math.round(Number(amountDue))
+    });
+    if (error) throw error;
+    return data;
   }
 
   /* ─────────────────────────────────────────────
@@ -673,12 +663,7 @@
 
     const now = new Date().toISOString();
     try {
-      await upsertPayment(studentId, ym, {
-        amount_due: due,
-        amount_paid: due,
-        paid_at: existing?.paid_at || now,
-      });
-      const carryPayment = await carryOverTuitionPayment(studentId, ym, surplus, now);
+      const carryPayment = await carryOverTuitionPayment(studentId, ym, due, paid);
       await window.AppAdminTools?.recordAudit?.("tuition_surplus_transferred_manually", {
         target_type: "tuition_payment",
         target_id: existing?.id || null,
@@ -728,12 +713,7 @@
         const p = paymentMap[r.studentId];
         const surplus = Number(p?.amount_paid || 0) - r.amount;
         if (surplus <= 0) continue;
-        await upsertPayment(r.studentId, ym, {
-          amount_due: r.amount,
-          amount_paid: r.amount,
-          paid_at: p?.paid_at || now,
-        });
-        await carryOverTuitionPayment(r.studentId, ym, surplus, now);
+        await carryOverTuitionPayment(r.studentId, ym, r.amount, Number(p?.amount_paid || 0));
         successCount++;
       } catch (err) {
         console.error("Lỗi chuyển thừa cho", r.studentName, err);
@@ -1112,7 +1092,10 @@ Nhập số tiền hoàn lại (>0):`,
   }
 
   function buildRowsForMonth(input) {
-    return window.TuitionCalculation.buildRowsForMonth({ ...input, payments: input.payments || paymentMap }, {
+    return window.TuitionCalculation.buildRowsForMonth({
+      ...input, billingMode: input.ym >= todayYM() && input.ym >= "2026-12" ? "scheduled" : "actual",
+      payments: input.payments || paymentMap
+    }, {
       currentRole, currentUserId, parentStudentIds, staffClassIds, parentContactMap,
       isStaffTuitionView, canViewAllTuition, canViewStudentPhone
     });

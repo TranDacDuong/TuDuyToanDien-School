@@ -92,3 +92,32 @@ decoding, family/month isolation, frozen retry compatibility and composer behavi
 The follow-up attendance correction passed eight focused tests, including all
 four past-session labels, default presence without an explicit row, null-schedule
 makeup records, trial detection/overrides and future-session labels.
+
+Version 3 applies scheduled tuition from December 2026. Current-month charges use
+the class timetable and enrollment dates, independent of attendance. Historical
+months retain actual-attendance calculation for manual reconciliation. Supplementary
+lesson fees remain separate, and the existing first-trial-month collection hold
+continues to apply. Recorded payments and carried credit are preserved.
+
+New tuition jobs send text and one summary/QR image per child. Version 1 and 2
+jobs retain their original rendering and confirmed-part identities. Monthly
+attendance reports use the same acknowledged, paced queue with two sweeps and
+appear as “Điểm danh tháng” in Messages. They include paid-up families as well.
+Reports cover the previous month, are queued at Vietnam midnight, and send from
+06:00. Enumeration is idempotent and catches up after downtime. Only a version 3
+worker can claim the new payloads.
+
+Roll out in this order:
+
+1. Apply `SQL scheduled tuition and monthly attendance.sql` to the existing
+   production project. First validate it in a transaction ending in `ROLLBACK`.
+2. Deploy the updated `zalo-gateway`, retaining existing authentication settings
+   and any environment-specific `SUPABASE_PUBLIC_URL` override.
+3. Publish the web changes after the database migration. Manual surplus transfer
+   now uses an atomic RPC so concurrent clicks cannot transfer the same balance
+   twice. Earlier transfers recorded only in payment notes remain readable.
+4. On the laptop running the single production bot, pull `main` and restart it.
+   Check `/api/status` for tuition protocol version 3. The first daily worker tick
+   enables monthly-report enumeration from December 2026.
+
+The migration itself does not send test messages or start a local bot.

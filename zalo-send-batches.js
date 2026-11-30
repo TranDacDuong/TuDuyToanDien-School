@@ -1,5 +1,5 @@
 (() => {
-  const labels = { tuition: 'Học phí', score: 'Báo điểm', evaluation: 'Đánh giá buổi học', absence: 'Báo vắng', receipt: 'Xác nhận thanh toán', campaign: 'Tin theo lịch', other: 'Tin khác' };
+  const labels = { tuition: 'Học phí', attendance_report: 'Điểm danh tháng', score: 'Báo điểm', evaluation: 'Đánh giá buổi học', absence: 'Báo vắng', receipt: 'Xác nhận thanh toán', campaign: 'Tin theo lịch', other: 'Tin khác' };
   const states = { pending: 'Chờ gửi', queued: 'Chờ gửi', processing: 'Đang gửi', sent: 'Đã gửi', failed: 'Gửi lỗi', uncertain: 'Chưa xác nhận', cancelled: 'Đã bỏ qua', not_queued: 'Chưa xếp hàng', not_found: 'Chờ tìm Zalo', not_friend: 'Chờ kết nối', invited: 'Đã mời kết bạn', greeted: 'Chờ gửi' };
   const actions = { pause: 'Tạm dừng', resume: 'Tiếp tục', skip: 'Bỏ qua', retry: 'Gửi lại' };
   const waiting = new Set(['pending', 'queued', 'not_found', 'not_friend', 'invited', 'greeted']);

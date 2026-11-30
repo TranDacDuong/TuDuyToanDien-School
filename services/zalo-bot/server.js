@@ -11,7 +11,7 @@ const friendProfiles = new Map();
 const contactFingerprints = new Map();
 const { writeJsonAtomic } = require('./sync-store');
 const { prepareScoreMessageMedia, sendScoreNotice } = require('./score-message-media');
-const { createScheduler, buildTrialTuitionBasis, isSendingTime, quietHoursError } = require('./tuition-reminder-scheduler');
+const { createScheduler, isSendingTime, quietHoursError } = require('./tuition-reminder-scheduler');
 const { requireSendAcknowledgement } = require('./send-acknowledgement');
 const { createSendPacer, installSendPacing, fetchWithDeadline } = require('./send-pacing');
 const { installReadOnly } = require('./zalo-read-only');
@@ -156,15 +156,7 @@ const automaticTuitionActions = {
 };
 const automaticTuitionScheduler = createScheduler({
   stopRequested: () => shuttingDown,
-  refreshTrialBasis: async () => {
-    const { data: context } = await gatewayRequest({ action: 'trialTuitionBillingContext' });
-    for (const month of context.months) {
-      const rows = buildTrialTuitionBasis(context, month);
-      for (let offset = 0; offset < rows.length; offset += 100) {
-        await gatewayRequest({ action: 'saveTrialTuitionBasis', month: month + '-01', rows: rows.slice(offset, offset + 100) });
-      }
-    }
-  },
+  refreshMonthlyAttendance: async () => gatewayRequest({ action: 'monthlyAttendanceTick' }),
   rpc: async (name, args) => {
     const action = automaticTuitionActions[name];
     if (!action) throw new Error('Unsupported automatic tuition RPC');
@@ -208,7 +200,7 @@ async function syncGatewayOutbox() {
   try {
     const noticeSchedule=automaticTuitionScheduler.schedule();
     const yieldUnifiedTurn=unifiedTuitionStreak>=5;
-    const tuition = !yieldUnifiedTurn ? await gatewayRequest({action:'claimTuitionNotice',args:{p_allowed:noticeSchedule.allowed,p_slot:noticeSchedule.due?.slot||0}}) : {data:null};
+    const tuition = !yieldUnifiedTurn ? await gatewayRequest({action:'claimTuitionNoticeV3',args:{p_allowed:noticeSchedule.allowed,p_slot:noticeSchedule.due?.slot||0}}) : {data:null};
     if(tuition.data) {
       workDrainUntil = Date.now() + IDLE_CHECK_MS;
       unifiedTuitionStreak++;
@@ -1405,7 +1397,7 @@ app.get('/api/status', (req, res) => {
     classGroups:{known:classGroupUids.size,history:classGroupHistory.state},
     config: botConfig,
     sendPacing: { minimumIntervalSeconds: 10 },
-    tuitionNotifications: { version: 2, command: '#hocphi', monthlyStatements: true, separateQr: true }
+    tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
 });
 

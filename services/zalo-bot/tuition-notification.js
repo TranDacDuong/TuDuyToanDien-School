@@ -2,7 +2,7 @@
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {createHash}=require('node:crypto');
 const sharp=require('sharp');
-const Notice=require('../../tuition-notice'),Calculation=require('../../tuition-calculation');
+const Notice=require('./tuition-notice-v2'),Calculation=require('../../tuition-calculation');
 const {downloadQrImage}=require('./zalo-image');
 const legacy=require('./tuition-notification-v1');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -68,6 +68,7 @@ function statementSvg(student,month,lines,page,pages,context,capturedAt,remainin
 }
 
 async function prepareNotification(payload,options={}) {
+  if(Number(payload.version)>=3) return require('./tuition-notification-v3').prepareNotification(payload,options);
   // Frozen/partially sent jobs keep their original manifest and text on retries.
   if(Number(payload.version||1)<2)return legacy.prepareNotification(payload,options);
   const {download=downloadQrImage,outputDir,clock=()=>new Date(),startPart=0,isConfirmed=()=>false}=options;

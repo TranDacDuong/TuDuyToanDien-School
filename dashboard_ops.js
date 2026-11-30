@@ -406,7 +406,8 @@
           .filter(payment => String(payment.month).slice(0, 7) === monthKey)
           .map(payment => [payment.student_id, payment]));
         const rows = window.TuitionCalculation.buildRowsForMonth({
-          ym: monthKey, classes, classStudents, attData: attendance, chosenSchedules,
+          ym: monthKey, billingMode: monthKey >= thisMonth && monthKey >= '2026-12' ? 'scheduled' : 'actual',
+          classes, classStudents, attData: attendance, chosenSchedules,
           trialReqs: trialRes.data || [], suppSessions: supplementaryRes.data || [], payments
         });
         revenueByMonth[monthKey].due = rows.reduce((sum, row) => sum + row.amount, 0);
