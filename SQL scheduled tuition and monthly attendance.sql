@@ -302,6 +302,20 @@ BEGIN
 END;
 $migration$;
 
+DO $wakeup$
+DECLARE source text;
+BEGIN
+ source:=pg_get_functiondef('public.claim_tuition_notification_wakeup(boolean,integer)'::regprocedure);
+ IF position('monthly_report_wakeup_guard' IN source)=0 THEN
+   IF position('WHERE NOT j.paused' IN source)=0 THEN RAISE EXCEPTION 'Wakeup eligibility anchor changed'; END IF;
+   EXECUTE replace(source,'WHERE NOT j.paused','WHERE NOT j.paused
+     -- monthly_report_wakeup_guard
+     AND (coalesce((j.payload->>''version'')::int,1)<=2 OR current_setting(''mindup.notice_protocol'',true)=''3'')
+     AND (j.payload->>''kind'' IS DISTINCT FROM ''attendance_report'' OR extract(hour FROM now() AT TIME ZONE ''Asia/Ho_Chi_Minh'')>=6)');
+ END IF;
+END;
+$wakeup$;
+
 
 CREATE OR REPLACE FUNCTION public.claim_tuition_notification_protocol_v3(p_allowed boolean,p_slot integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$

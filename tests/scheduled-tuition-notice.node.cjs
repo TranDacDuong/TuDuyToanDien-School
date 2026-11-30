@@ -166,8 +166,13 @@ test('monthly report queue is idempotent, link scoped, and uses existing two-swe
     END;$$;
     CREATE FUNCTION mindup_is_admin(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
     CREATE FUNCTION teacher_manages_student(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
-    CREATE FUNCTION claim_tuition_notification_wakeup(p_allowed boolean,p_slot int) RETURNS jsonb LANGUAGE sql AS $$
-      SELECT jsonb_build_object('data',claim_tuition_notification_v1(p_allowed,p_slot),'retryAfterMs',10000);
+    CREATE FUNCTION claim_tuition_notification_wakeup(p_allowed boolean,p_slot int) RETURNS jsonb LANGUAGE plpgsql AS $$
+      DECLARE job jsonb;more_work boolean;
+      BEGIN
+        job:=claim_tuition_notification_v1(p_allowed,p_slot);
+        SELECT EXISTS(SELECT 1 FROM tuition_notice_jobs j WHERE NOT j.paused AND j.status='queued') INTO more_work;
+        RETURN jsonb_build_object('data',job,'retryAfterMs',CASE WHEN more_work THEN 10000 ELSE 3600000 END);
+      END;
     $$;
     CREATE SCHEMA cron;
     CREATE TABLE cron.job(jobid int,jobname text);
@@ -229,6 +234,7 @@ test('monthly report queue is idempotent, link scoped, and uses existing two-swe
   assert.equal(job.payload.children.length, 1);
   assert.equal(job.parent_id, U(2));
   assert.equal((await db.query('SELECT claim_tuition_notification(true) job')).rows[0].job, null);
+  assert.equal((await db.query('SELECT claim_tuition_notification_wakeup(true,5) result')).rows[0].result.retryAfterMs, 3600000);
   await db.exec("UPDATE mindup_zalo_dispatch_control SET next_automatic_scan_at='-infinity'");
   const localHour = Number((await db.query("SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Ho_Chi_Minh') h")).rows[0].h);
   const claimed = (await db.query('SELECT claim_tuition_notification_protocol_v3(true,5) result')).rows[0].result.data;
