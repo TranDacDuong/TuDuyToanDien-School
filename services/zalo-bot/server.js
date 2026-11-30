@@ -11,6 +11,7 @@ const friendProfiles = new Map();
 const contactFingerprints = new Map();
 const { writeJsonAtomic } = require('./sync-store');
 const { prepareScoreMessageMedia, sendScoreNotice } = require('./score-message-media');
+const { prepareLearningCommandMedia } = require('./learning-command-media');
 const { createScheduler, isSendingTime, quietHoursError } = require('./tuition-reminder-scheduler');
 const { requireSendAcknowledgement } = require('./send-acknowledgement');
 const { createSendPacer, installSendPacing, fetchWithDeadline } = require('./send-pacing');
@@ -235,7 +236,7 @@ async function syncGatewayOutbox() {
     let acknowledgement;
     let media;
     try {
-      media = job.learning_command ? {text:job.content,attachments:[],errors:[]}
+      media = job.learning_command ? await prepareLearningCommandMedia(job.content)
         : await prepareOverdueTuitionMedia(job.content) || await prepareScoreMessageMedia({ text: job.content, audience: 'parent', studentId: job.context_student_id },
         { browserChannel: process.platform === 'win32' ? 'msedge' : undefined, omitScoreTable: true });
       if (media.errors.length) throw new Error('Không tạo được ảnh bảng điểm/phổ điểm; chưa gửi tin');
@@ -245,6 +246,7 @@ async function syncGatewayOutbox() {
       }
       const text = job.learning_command ? media.text : media.text.replace(/__(ACTION|EVALUATION)__[\s\S]*$/, '').trim();
       const messageId = await localStore.send(`web:${job.job_id}`, { uid: job.zalo_uid, text, attachments: media.attachments.length,
+        ...(job.learning_command ? {content:job.content,format:'learning-image-v1'} : {}),
         ...(media.qrUrls ? {qrUrls:media.qrUrls} : {}) }, async () => {
         const beforeSend = job.learning_command ? async () => {
           const {valid}=await gatewayRequest({action:'validateLearningCommand',jobId:job.job_id});
