@@ -101,7 +101,8 @@ async function prepareNotification(payload,{download=downloadQrImage,outputDir,c
     return {text:notice.text,parts,manifest:parts.map(p=>p.identity),cleanup};
   } catch(error){await cleanup();throw error;}
 }
-async function sendNotification(job,{api,store,rpc,acknowledge,schedule,prepare=prepareNotification}) {
+async function sendNotification(job,{api,store,rpc,acknowledge,schedule,prepare=prepareNotification,
+  wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
   let media,prepared=false;
   try {
     media=await prepare(job.payload,{startPart:job.next_part,isConfirmed:(identity,index)=>{
@@ -126,7 +127,12 @@ async function sendNotification(job,{api,store,rpc,acknowledge,schedule,prepare=
         const response=await api.sendMessage(part.kind==='text'?part.content:{msg:part.caption||'Điểm danh và QR học phí MindUp',attachments:[part.file]},job.dispatch_uid,undefined,begin);
         return `${job.dispatch_uid}:${requireSendAcknowledgement(response,part.kind==='text'?0:1)}`;
       },reuse);
-      const done=await acknowledge({action:'finishTuitionNoticePart',jobId:job.id,args:{p_id:job.id,p_token:job.token,p_index:index,p_external_id:externalId}});
+      const receipt={action:'finishTuitionNoticePart',jobId:job.id,args:{p_id:job.id,p_token:job.token,p_index:index,p_external_id:externalId}};
+      let done=await acknowledge(receipt);
+      for(let retry=0;done===false && retry<2;retry++){
+        await wait(1000*(retry+1));
+        done=await acknowledge(receipt);
+      }
       if(done===false) return;
     }
   } catch(error) {
