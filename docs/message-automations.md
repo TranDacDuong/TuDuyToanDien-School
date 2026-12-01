@@ -1,7 +1,33 @@
 # Message Automations
 
-Entry point: Messages > Tin nhan tu dong. The manager is loaded lazily in a
+Entry point: Messages > Soạn mẫu / Tin tự động > Soạn & gửi theo mẫu. The manager is loaded lazily in a
 dialog; closing it preserves the conversation and composer underneath.
+
+## Personalized parent messages
+
+Create a message, type the content and insert variables from the dropdown or type
+`#ten_hoc_sinh`, `#ten_phu_huynh`, `#ten_lop`, `#ngay_gui`, `#ten_trung_tam`.
+The browser converts these to the existing validated server placeholders before
+preview/save; existing bracket templates still work. Unsupported variables block
+saving instead of reaching parents as unfinished content.
+
+New messages start with no selected recipients. Filter by class and search by
+parent, child or class name. Select-all and deselect affect only the currently
+filtered list, preserving selections elsewhere. The total selected count remains
+visible, including parents without verified Zalo links. Those parents are not sent
+a message. Preview individual personalized messages using the parent dropdown.
+
+Choose a scheduled time or "Gửi ngay qua hàng đợi", then confirm the audience and
+sample content. Immediate delivery is a one-time campaign scheduled about 30 seconds
+after confirmation; it uses the existing scheduler, pacing and pause controls, so
+it may wait behind other jobs. One-time campaigns store explicit parent IDs, so new
+matching parents cannot silently expand the reviewed audience. Child membership,
+authorization and enabled Zalo links are still rechecked by the existing server.
+Use campaign Details or Đợt gửi Zalo to follow progress, pause or cancel pending
+messages. Drafts and copies provide reusable templates without sending anything.
+
+This UI update requires no additional SQL migration, bot restart or production
+configuration changes when the existing campaign migrations are already installed.
 
 ## Deployment
 

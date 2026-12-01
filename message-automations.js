@@ -19,7 +19,19 @@
   async function rpc(name,args={}) {let req=window.sb.rpc(name,args);if(req.abortSignal)req=req.abortSignal(AbortSignal.timeout(25000));const {data,error}=await req;if(error)throw error;return data;}
   function when(date) {return date?new Date(date).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—';}
   function localTime(date) {return new Date(new Date(date).getTime()+7*3600000).toISOString().slice(0,16);}
-  function sendTime() {const value=$('sendAt').value;if(!value)throw new Error('Chọn thời gian gửi.');return new Date(value+':00+07:00').toISOString();}
+  function sendTime() {if($('sendMode').value==='now')return new Date(Date.now()+30000).toISOString();const value=$('sendAt').value;if(!value)throw new Error('Chọn thời gian gửi.');return new Date(value+':00+07:00').toISOString();}
+  const templateKeys={ten_hoc_sinh:'Ten_hoc_sinh',ten_phu_huynh:'Ten_phu_huynh',ten_lop:'Ten_lop',ngay_gui:'Ngay_gui',ten_trung_tam:'Ten_trung_tam'};
+  function canonicalTemplate(text) {
+    return text.replace(/#([A-Za-z_][A-Za-z_0-9]*)/g,(token,key)=>{
+      if(!templateKeys[key.toLowerCase()])throw new Error('Biến không hỗ trợ: '+token+'. Hãy chọn trong danh sách Chèn thông tin.');
+      return '['+templateKeys[key.toLowerCase()]+']';
+    });
+  }
+  function updateSendMode() {
+    const now=$('sendMode').value==='now';$('sendAt').disabled=now;$('sendAt').required=!now;
+    $('recurrence').disabled=now;if(now)$('recurrence').value='once';
+    $('publish').textContent=now?'Xem trước & gửi':'Xem trước & lên lịch';updatePreviewLocal();
+  }
   function status(value) {return el('span',labels[value]||value,'status '+value);}
   function table(headers) {const wrap=el('div',null,'table-scroll'), table=el('table'),head=el('thead'),row=el('tr'),body=el('tbody');headers.forEach(h=>row.append(el('th',h)));head.append(row);table.append(head,body);wrap.append(table);return {wrap,body};}
   function cell(row,value) {const td=el('td');td.append(value instanceof Node?value:document.createTextNode(String(value??'')));row.append(td);return td;}
@@ -76,22 +88,23 @@
   function chosenClasses() {return $('allClasses').checked?[]:Array.from($('classes').selectedOptions,o=>o.value);}
   function args(template=$('template').value) {
     if(!$('allClasses').checked&&!chosenClasses().length)throw new Error('Chọn ít nhất một lớp hoặc bật tất cả lớp.');
-    return {p_template:template,p_send_at:sendTime(),p_class_ids:chosenClasses(),p_parent_ids:[],p_excluded_ids:[]};
+    return {p_template:canonicalTemplate(template),p_send_at:sendTime(),p_class_ids:chosenClasses(),p_parent_ids:[],p_excluded_ids:[]};
   }
   async function loadCandidates(initial) {
-    const seq=++generation;$('recipients').textContent='Đang tải người nhận…';$('publish').disabled=true;
+    const seq=++generation;candidates=[];$('recipients').textContent='Đang tải người nhận…';$('publish').disabled=true;$('saveDraft').disabled=true;
     try {
       const rows=await rpc('preview_message_campaign',args('[Ten_hoc_sinh]'));
       if(seq!==generation||!$('editor').open)return;
       candidates=rows;
       if(initial) {selectionMode=initial.parent_ids?.length?'selected':'all';selected=new Set(rows.filter(r=>initial.parent_ids?.length?initial.parent_ids.includes(r.parent_id):!initial.excluded_ids?.includes(r.parent_id)).map(r=>r.parent_id));}
-      else if(selectionMode==='all')selected=new Set(rows.map(r=>r.parent_id));
+      else selected=new Set(rows.filter(r=>selected.has(r.parent_id)).map(r=>r.parent_id));
       renderRecipients();updatePreviewLocal();
-    }catch(e){if(seq===generation){candidates=[];$('recipients').textContent=errorText(e);}}finally{if(seq===generation)$('publish').disabled=false;}
+    }catch(e){if(seq===generation){candidates=[];$('recipients').textContent=errorText(e);}}finally{if(seq===generation){$('publish').disabled=false;$('saveDraft').disabled=false;}}
   }
+  function visibleRecipients() {const search=normalize($('recipientSearch').value);return candidates.filter(r=>normalize(r.parent_name+' '+r.students+' '+r.classes).includes(search));}
   function renderRecipients() {
-    const host=$('recipients');host.replaceChildren();const search=normalize($('recipientSearch').value);
-    for(const r of candidates.filter(r=>normalize(r.parent_name+' '+r.students+' '+r.classes).includes(search))) {
+    const host=$('recipients');host.replaceChildren();
+    for(const r of visibleRecipients()) {
       const label=el('label',null,'recipient'),input=el('input');input.type='checkbox';input.checked=selected.has(r.parent_id);
       input.onchange=()=>{selectionMode='selected';input.checked?selected.add(r.parent_id):selected.delete(r.parent_id);updatePreviewLocal();};
       const title=el('span',r.parent_name);title.append(el('small',r.students),el('small',r.linked?r.classes:'Chưa liên kết Zalo'));
@@ -101,7 +114,7 @@
   }
   function renderTemplate(text,r,date) {
     const values={Ten_hoc_sinh:r.students,Ten_phu_huynh:r.parent_name,Ten_lop:r.classes,Ngay_gui:new Date(date).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}),Ten_trung_tam:'Trung tâm MindUp'};
-    return text.replace(/\[([^\[\]]+)\]/g,(token,key)=>values[key]??token);
+    return canonicalTemplate(text).replace(/\[([^\[\]]+)\]/g,(token,key)=>{if(!(key in values))throw new Error('Biến không hỗ trợ: '+token);return values[key];});
   }
   function updatePreviewLocal() {
     const previous=$('previewParent').value,rows=candidates.filter(r=>selected.has(r.parent_id));
@@ -109,16 +122,17 @@
     if(rows.some(r=>r.parent_id===previous))$('previewParent').value=previous;
     $('recipientCount').textContent=`${rows.length} phụ huynh đã chọn · ${rows.filter(r=>r.linked).length} đã liên kết Zalo`;
     const parent=rows.find(r=>r.parent_id===$('previewParent').value);
-    try {$('previewText').textContent=parent?renderTemplate($('template').value,parent,sendTime()):'Chưa chọn người nhận.';}catch(_){$('previewText').textContent='Chọn thời gian gửi.';}
+    try {$('previewText').textContent=parent?renderTemplate($('template').value,parent,sendTime()):'Chưa chọn người nhận.';}catch(e){$('previewText').textContent=e.message;}
   }
   async function openEditor(c=null,copy=false) {
     currentId=c&&!copy?c.id:crypto.randomUUID();$('draftForm').reset();$('editorTitle').textContent=c&&!copy?'Chỉnh sửa bản nháp':'Tạo tin nhắn';
     $('campaignName').value=c?(copy?c.name+' (bản sao)':c.name):'';
-    $('template').value=c?.template||'Nhân ngày 20/10, trung tâm kính chúc phụ huynh, mẹ của con [Ten_hoc_sinh] có một ngày Phụ nữ Việt Nam thật hạnh phúc. Cảm ơn quý phụ huynh đã tin tưởng khi cho con theo học trung tâm.';
+    $('template').value=c?.template||'Xin chào quý phụ huynh của bạn #ten_hoc_sinh,\nTrung tâm MindUp xin thông báo: …\nTrung tâm MindUp xin cảm ơn.';
+    $('sendMode').value='scheduled';$('recipientSearch').value='';
     $('sendAt').value=localTime(c&&!copy?c.send_at:Date.now()+3600000);$('recurrence').value=c?.recurrence||'once';$('windowHours').value=c?.window_hours||24;
     $('classes').replaceChildren(...consoleData.classes.map(cl=>{const o=el('option',cl.name);o.value=cl.id;o.selected=c?.class_ids?.includes(cl.id)||false;return o;}));
     $('allClasses').checked=!c?.class_ids?.length;$('classes').disabled=$('allClasses').checked;
-    candidates=[];selected=new Set();selectionMode='all';$('editorFeedback').textContent='';$('editor').showModal();await loadCandidates(c);
+    candidates=[];selected=new Set();selectionMode='selected';updateSendMode();$('editorFeedback').textContent='';$('editor').showModal();await loadCandidates(c);
   }
   async function save(publish=false) {
     if(!$('draftForm').reportValidity())return;
@@ -131,15 +145,19 @@
       // Keep all-in-scope semantics for recurring sends, with explicit exclusions.
       if(selectionMode==='all')previewArgs.p_excluded_ids=candidates.filter(r=>!selected.has(r.parent_id)).map(r=>r.parent_id);
       else previewArgs.p_parent_ids=ids;
+      // Never include newly matching parents beyond the reviewed audience for a one-off send.
+      if($('recurrence').value==='once')previewArgs.p_parent_ids=ids;
       const preview=await rpc('preview_message_campaign',previewArgs);
       const linked=preview.filter(r=>r.linked);
       if(publish&&!linked.length)throw new Error('Không có người nhận đã liên kết Zalo.');
       const chosen=preview.find(r=>r.parent_id===$('previewParent').value)||preview[0];
       if(chosen)$('previewText').textContent=chosen.content;
-      if(publish&&!confirm(`Lên lịch ${when(previewArgs.p_send_at)}${$('recurrence').value==='yearly'?' hằng năm':''} cho ${linked.length} phụ huynh đã liên kết (${preview.length-linked.length} chưa liên kết)?\nMỗi phụ huynh nhận một tin, gộp tên các con. Danh sách được kiểm tra lại khi đến lịch.\n\nMẫu: ${chosen?.parent_name||''}\n${chosen?.content||''}`))return;
+      const immediate=$('sendMode').value==='now';
+      if(publish&&!confirm(`${immediate?'Đưa vào hàng đợi gửi ngay':'Lên lịch '+when(previewArgs.p_send_at)}${$('recurrence').value==='yearly'?' hằng năm':''} cho ${linked.length} phụ huynh đã liên kết (${preview.length-linked.length} chưa liên kết, không gửi)?\nMỗi phụ huynh nhận một tin, gộp tên các con. Bot gửi lần lượt theo tốc độ hiện tại.\n\nMẫu: ${chosen?.parent_name||''}\n${chosen?.content||''}`))return;
+      if(immediate)previewArgs.p_send_at=sendTime();
       await rpc('save_message_campaign',{...previewArgs,p_id:currentId,p_name:$('campaignName').value,p_recurrence:$('recurrence').value,p_window_hours:Number($('windowHours').value)});
       if(publish)await rpc('control_message_campaign',{p_id:currentId,p_action:'publish'});
-      $('editor').close();await refresh();$('feedback').textContent=publish?'Đã lên lịch gửi.':'Đã lưu bản nháp.';
+      $('editor').close();await refresh();$('feedback').textContent=publish?(immediate?'Đã xếp lịch gửi ngay. Bot sẽ gửi lần lượt; xem tiến độ ở Chi tiết hoặc Đợt gửi Zalo.':'Đã lên lịch gửi.'):'Đã lưu bản nháp.';
     }catch(e){$('editorFeedback').textContent=errorText(e);}finally{$('saveDraft').disabled=false;$('publish').disabled=false;}
   }
   async function renderSystems() {
@@ -166,10 +184,11 @@
   $('systemTab').onclick=async()=>{tab='system';$('customTab').setAttribute('aria-pressed','false');$('systemTab').setAttribute('aria-pressed','true');try{await renderSystems();}catch(e){$('feedback').textContent=errorText(e);}};
   $('allClasses').onchange=()=>{$('classes').disabled=$('allClasses').checked;loadCandidates();};$('classes').onchange=()=>loadCandidates();
   $('sendAt').onchange=updatePreviewLocal;$('template').oninput=updatePreviewLocal;$('previewParent').onchange=updatePreviewLocal;
+  $('sendMode').onchange=updateSendMode;
   $('recipientSearch').oninput=renderRecipients;
-  $('selectAll').onclick=()=>{selectionMode='all';selected=new Set(candidates.map(r=>r.parent_id));renderRecipients();updatePreviewLocal();};
-  $('selectNone').onclick=()=>{selectionMode='selected';selected.clear();renderRecipients();updatePreviewLocal();};
-  $('variable').onchange=()=>{if(!$('variable').value)return;const field=$('template');field.setRangeText('['+$('variable').value+']',field.selectionStart,field.selectionEnd,'end');$('variable').value='';field.focus();updatePreviewLocal();};
+  $('selectAll').onclick=()=>{selectionMode='selected';visibleRecipients().forEach(r=>selected.add(r.parent_id));renderRecipients();updatePreviewLocal();};
+  $('selectNone').onclick=()=>{selectionMode='selected';visibleRecipients().forEach(r=>selected.delete(r.parent_id));renderRecipients();updatePreviewLocal();};
+  $('variable').onchange=()=>{if(!$('variable').value)return;const field=$('template');field.setRangeText('#'+$('variable').value.toLowerCase(),field.selectionStart,field.selectionEnd,'end');$('variable').value='';field.focus();updatePreviewLocal();};
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
   $('editor').addEventListener('close',()=>generation++);
   $('overdueVariable').onchange=()=>{if(!$('overdueVariable').value)return;const field=$('systemContent');field.setRangeText('['+$('overdueVariable').value+']',field.selectionStart,field.selectionEnd,'end');$('overdueVariable').value='';field.focus();};

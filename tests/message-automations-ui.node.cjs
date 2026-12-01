@@ -14,6 +14,7 @@ test('automation editor previews, groups, validates, schedules and fits desktop/
  if(name==='overdue_tuition_settings')data={send_day:16};
  if(name==='preview_overdue_tuition_notices')data={month:'2026-10-01',overdue:true,manual:true,recipients:[{parent_id:'p1',parent_name:'PH thử nghiệm',remaining:500000,linked:true,can_send:true,content:'Học phí tháng 10/2026 của An, hạn 15/10/2026, hôm nay 19/10/2026.',qrs:[{student_name:'An',remaining:500000,memo:'SEVQR HP0926 1026 An 1234',qr_url:'https://img.vietqr.io/image/vietinbank-104888332556-compact2.png?amount=500000&addInfo=SEVQR%20HP0926%201026%20An%201234'}]}]};
  if(name==='save_overdue_tuition_template')data=null;
+ if(name==='tuition_notice_template')data=args.p_template||'Học phí tháng [Thang_hoc_phi] của [Ten_hoc_sinh]';
  if(name==='queue_overdue_tuition_manual'){window.manualAttempts++;if(manualAttempts===1)error={message:'Mất kết nối thử nghiệm'};else data={queued:1,skipped:0};}
  if(name==='message_campaign_details')data={recipients:[{parent:'PH thử nghiệm',content:'Hello An và Bình',scheduled_at:new Date().toISOString(),status:'uncertain',error:'Chưa xác nhận từ Zalo'}],runs:[]};
  return Promise.resolve({data,error});}};
@@ -24,18 +25,23 @@ test('automation editor previews, groups, validates, schedules and fits desktop/
  if(!['message-automations.js','message-automations.css'].includes(file)){res.writeHead(404);return res.end();}
  res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript; charset=utf-8':'text/css; charset=utf-8');res.end(fs.readFileSync(file));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
- const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+ const browser=await chromium.launch({headless:true,channel:'msedge'});t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:1365,height:950},timezoneId:'America/New_York'}),errors=[];let acceptDialogs=true;page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>acceptDialogs?d.accept():d.dismiss());
  const {createRequire}=require('node:module'),path=require('node:path');
  const testQr=await createRequire(path.resolve('services/zalo-bot/package.json'))('qrcode').toBuffer('TEST overdue tuition preview; not for payment',{width:180});
  await page.route('https://img.vietqr.io/**',route=>route.fulfill({contentType:'image/png',body:testQr}));
  await page.goto(`http://127.0.0.1:${server.address().port}/preview`);
- await page.getByRole('button',{name:'Tạo tin nhắn',exact:true}).click();await page.getByText('2 phụ huynh đã chọn · 1 đã liên kết Zalo',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Tạo tin nhắn',exact:true}).click();await page.getByText('0 phụ huynh đã chọn · 0 đã liên kết Zalo',{exact:true}).waitFor();
+ await page.locator('#recipientSearch').fill('An');await page.locator('#selectAll').click();
+ assert.equal(await page.locator('#recipientCount').innerText(),'1 phụ huynh đã chọn · 1 đã liên kết Zalo');
+ await page.locator('#recipientSearch').fill('Chi');await page.locator('#selectNone').click();
+ assert.equal(await page.locator('#recipientCount').innerText(),'1 phụ huynh đã chọn · 1 đã liên kết Zalo');
+ await page.locator('#recipientSearch').fill('');await page.locator('#selectAll').click();
  assert.match(await page.locator('#previewText').innerText(),/An và Bình/);
  assert.equal(await page.evaluate(()=>calls.some(c=>/save|control/.test(c.name))),false);
  await page.getByLabel('Tên đợt gửi',{exact:true}).fill('Chúc mừng 20/10');await page.locator('#sendAt').fill('2030-10-20T08:00');
- await page.locator('#template').fill('Kính gửi ');await page.locator('#variable').selectOption('Ten_phu_huynh');assert.equal(await page.locator('#template').inputValue(),'Kính gửi [Ten_phu_huynh]');
- await page.locator('#template').fill('Chúc mẹ của [Ten_hoc_sinh] một ngày hạnh phúc.');
+ await page.locator('#template').fill('Kính gửi ');await page.locator('#variable').selectOption('Ten_phu_huynh');assert.equal(await page.locator('#template').inputValue(),'Kính gửi #ten_phu_huynh');
+ await page.locator('#template').fill('Chúc mẹ của #ten_hoc_sinh một ngày hạnh phúc.');
  await page.screenshot({path:'scratch/message-automations-desktop.png'});
  await page.setViewportSize({width:390,height:844});
  const dialog=await page.locator('#editor').boundingBox();assert.ok(dialog.x>=0&&dialog.width+dialog.x<=390);
@@ -43,11 +49,25 @@ test('automation editor previews, groups, validates, schedules and fits desktop/
  await page.screenshot({path:'scratch/message-automations-mobile.png'});
  await page.getByRole('button',{name:'Lưu bản nháp',exact:true}).click();await page.getByText('Đã lưu bản nháp.',{exact:true}).waitFor();
  const saved=await page.evaluate(()=>calls.find(c=>c.name==='save_message_campaign').args);assert.equal(saved.p_send_at,'2030-10-20T01:00:00.000Z');
+ assert.equal(saved.p_template,'Chúc mẹ của [Ten_hoc_sinh] một ngày hạnh phúc.');
  await page.getByRole('button',{name:'Chỉnh sửa',exact:true}).click();await page.getByText('2 phụ huynh đã chọn · 1 đã liên kết Zalo',{exact:true}).waitFor();
  await page.getByRole('checkbox',{name:/^PH chưa liên kết/}).uncheck();
  await page.getByRole('button',{name:'Xem trước & lên lịch',exact:true}).click();await page.getByText('Đã lên lịch gửi.',{exact:true}).waitFor();
  const lastSave=await page.evaluate(()=>calls.filter(c=>c.name==='save_message_campaign').at(-1).args);assert.deepEqual(lastSave.p_parent_ids,['p1']);assert.equal(lastSave.p_id,saved.p_id);
  await page.getByRole('button',{name:'Chi tiết',exact:true}).click();await page.getByText('Chưa xác nhận từ Zalo',{exact:true}).waitFor();await page.locator('#details [data-close]').click();
+ // Immediate mode still needs a reviewed audience and confirmation. Invalid variables never save.
+ await page.getByRole('button',{name:'Tạo tin nhắn',exact:true}).click();await page.locator('#selectAll').click();
+ await page.locator('#campaignName').fill('Thông báo thử nghiệm');await page.locator('#sendMode').selectOption('now');
+ assert.equal(await page.locator('#sendAt').isDisabled(),true);assert.equal(await page.locator('#recurrence').isDisabled(),true);
+ await page.locator('#template').fill('Xin chào #sai_bien');const saveCount=await page.evaluate(()=>calls.filter(c=>c.name==='save_message_campaign').length);
+ await page.locator('#publish').click();await page.getByText(/Biến không hỗ trợ: #sai_bien/).last().waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(c=>c.name==='save_message_campaign').length),saveCount);
+ await page.locator('#template').fill('Xin chào PH của #ten_hoc_sinh.');acceptDialogs=false;await page.locator('#publish').click();
+ assert.equal(await page.evaluate(()=>calls.filter(c=>c.name==='save_message_campaign').length),saveCount);
+ acceptDialogs=true;await page.locator('#publish').click();await page.getByText(/Đã xếp lịch gửi ngay/).waitFor();
+ const immediate=await page.evaluate(()=>calls.filter(c=>c.name==='save_message_campaign').at(-1).args);
+ assert.equal(immediate.p_recurrence,'once');assert.deepEqual(immediate.p_parent_ids,['p1','p2']);
+ assert.ok(Date.parse(immediate.p_send_at)>Date.now()&&Date.parse(immediate.p_send_at)<Date.now()+60000);
  await page.getByRole('button',{name:'Thông báo hệ thống',exact:true}).click();await page.getByText('Nhắc nộp học phí',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Cài đặt',exact:true}).last().click();assert.equal(await page.locator('#systemContent').inputValue(),'Keep {{message}}');assert.equal(await page.locator('#systemContent').getAttribute('readonly'),'');
  await page.locator('#systemEditor [data-close]').click();
@@ -66,6 +86,6 @@ test('automation editor previews, groups, validates, schedules and fits desktop/
  assert.equal(await page.getByRole('button',{name:'Gửi cho 1 phụ huynh',exact:true}).isDisabled(),true);
  await page.locator('#details [data-close]').click();await page.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
  await page.locator('#systemEditor').waitFor({state:'hidden'});
- const overdueSaved=await page.evaluate(()=>calls.find(c=>c.name==='save_overdue_tuition_template').args);assert.match(overdueSaved.p_content,/Thang_hoc_phi/);
+ const overdueSaved=await page.evaluate(()=>calls.find(c=>c.name==='tuition_notice_template'&&c.args.p_template).args);assert.match(overdueSaved.p_template,/Thang_hoc_phi/);
  assert.deepEqual(errors,[]);
 });
