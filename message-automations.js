@@ -35,6 +35,7 @@
   function status(value) {return el('span',labels[value]||value,'status '+value);}
   function table(headers) {const wrap=el('div',null,'table-scroll'), table=el('table'),head=el('thead'),row=el('tr'),body=el('tbody');headers.forEach(h=>row.append(el('th',h)));head.append(row);table.append(head,body);wrap.append(table);return {wrap,body};}
   function cell(row,value) {const td=el('td');td.append(value instanceof Node?value:document.createTextNode(String(value??'')));row.append(td);return td;}
+  function labelTable(wrap) {const headers=Array.from(wrap.querySelectorAll('thead th'),th=>th.textContent);wrap.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((td,i)=>td.dataset.label=headers[i]||'Thao tác'));}
   function normalize(text) {return String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase();}
   async function refresh(quiet=false) {
     if(refreshing)return;refreshing=true;
@@ -62,7 +63,7 @@
       if(!['cancelled','finished'].includes(c.state))actions.append(button('Hủy',()=>control(c,'cancel'),'danger'));
       cell(row,actions);body.append(row);
     }
-    host.append(wrap);
+    labelTable(wrap);host.append(wrap);
   }
   async function control(c,action) {
     const question={pause:'Tạm dừng đợt gửi? Tin đang gửi có thể vẫn hoàn tất.',resume:'Tiếp tục gửi các tin còn chờ trong thời hạn? Tin đã gửi không được gửi lại.',cancel:'Hủy đợt gửi? Tin đang gửi có thể vẫn hoàn tất.',retry:'Chỉ thử lại tin lỗi rõ ràng còn trong thời hạn. Không gửi lại tin đã gửi hoặc chưa xác nhận. Tiếp tục?'}[action];
@@ -81,7 +82,7 @@
         const label=el('label','Lọc kết quả'),filter=el('select');
         for(const value of ['all','pending','processing','sent','failed','uncertain','cancelled','skipped']){const option=el('option',value==='all'?'Tất cả':labels[value]);option.value=value;filter.append(option);}
         filter.onchange=()=>Array.from(body.rows).forEach((row,i)=>row.hidden=filter.value!=='all'&&data.recipients[i].status!==filter.value);
-        label.append(filter);$('detailBody').append(label,wrap);
+        labelTable(wrap);label.append(filter);$('detailBody').append(label,wrap);
       }
     }catch(e){$('detailBody').textContent=errorText(e);}
   }
@@ -175,7 +176,7 @@
       section.append(actions);grid.append(section);
     }host.append(grid,el('h3','Lịch sử hàng gửi Zalo gần nhất'));
     const {wrap,body}=table(['Phụ huynh','Thời gian','Kết quả','Chi tiết']);
-    for(const r of data.history){const tr=el('tr');cell(tr,r.parent);cell(tr,when(r.created_at));cell(tr,status(r.status));const more=el('details');more.append(el('summary',r.error_message||'Nội dung'),el('pre',r.content));cell(tr,more);body.append(tr);}host.append(wrap);
+    for(const r of data.history){const tr=el('tr');cell(tr,r.parent);cell(tr,when(r.created_at));cell(tr,status(r.status));const more=el('details');more.append(el('summary',r.error_message||'Nội dung'),el('pre',r.content));cell(tr,more);body.append(tr);}labelTable(wrap);host.append(wrap);
     host.append(el('p','Lịch sử học phí gộp và ảnh QR: xem “Chi tiết” trong tab Học phí.'));
   }
   $('draftForm').onsubmit=e=>{e.preventDefault();save();};$('publish').onclick=()=>save(true);

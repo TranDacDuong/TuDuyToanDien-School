@@ -3,6 +3,14 @@
 Entry point: Messages > Soạn mẫu / Tin tự động > Soạn & gửi theo mẫu. The manager is loaded lazily in a
 dialog; closing it preserves the conversation and composer underneath.
 
+On phones, Messages keeps the permission-controlled "Soạn tin theo mẫu" and
+"Trạng thái đợt gửi" buttons above both the conversation list and an open chat.
+The composer opens full-screen; campaign and recipient tables become labelled
+cards on narrow screens. Status is read from the existing Supabase queue, so a
+phone can review delivery results without running a bot on that phone. Dispatch
+still requires the laptop bot to be online. This layout change adds no send or
+retry requests and needs no database migration or bot restart.
+
 ## Personalized parent messages
 
 Create a message, type the content and insert variables from the dropdown or type

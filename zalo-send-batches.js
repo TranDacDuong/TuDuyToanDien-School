@@ -119,6 +119,10 @@
       overview = result.data || [];
       content.innerHTML = overviewList();
     }
+    content.querySelectorAll('table').forEach(table=>{
+      const headers=Array.from(table.querySelectorAll('thead th'),th=>th.textContent);
+      table.querySelectorAll('tbody tr').forEach(row=>Array.from(row.cells).forEach((cell,index)=>cell.dataset.label=headers[index]||'Thao tác'));
+    });
   }
 
   async function onClick(event) {
