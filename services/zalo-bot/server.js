@@ -15,6 +15,7 @@ const { prepareLearningCommandMedia } = require('./learning-command-media');
 const { createScheduler, isSendingTime, quietHoursError } = require('./tuition-reminder-scheduler');
 const { requireSendAcknowledgement } = require('./send-acknowledgement');
 const { createSendPacer, installSendPacing, fetchWithDeadline } = require('./send-pacing');
+const {nextDispatchDelay} = require('./dispatch-polling');
 const { installReadOnly } = require('./zalo-read-only');
 const { sendNotification } = require('./tuition-notification');
 const TuitionNoticeCommand = require('../../tuition-notice');
@@ -198,7 +199,7 @@ async function syncGatewayOutbox() {
         console.warn('[ZaloBot] Automatic tuition scheduler:', error?.message || error));
   }
   gatewayBusy = true;
-  nextDispatchPollAt = Date.now() + IDLE_CHECK_MS;
+  nextDispatchPollAt = Date.now() + nextDispatchDelay();
   try {
     const noticeSchedule=automaticTuitionScheduler.schedule();
     const yieldUnifiedTurn=unifiedTuitionStreak>=5;
@@ -216,7 +217,7 @@ async function syncGatewayOutbox() {
     const { job } = await gatewayRequest({ action: 'claimDispatch', pacing: dispatchPacing(),
       automaticSchedule: automaticTuitionScheduler.schedule(), learningCommands: true });
     if (!job) {
-      nextDispatchPollAt = Date.now() + (yieldUnifiedTurn ? 500 : Math.max(10000,Math.min(IDLE_CHECK_MS,Number(tuition.retryAfterMs)||(Date.now()<workDrainUntil ? 10000 : IDLE_CHECK_MS))));
+      nextDispatchPollAt = Date.now() + nextDispatchDelay({yieldUnifiedTurn});
       return;
     }
     nextDispatchPollAt = Date.now() + 500;
@@ -271,6 +272,7 @@ async function syncGatewayOutbox() {
     }
     await acknowledgeDispatch(acknowledgement);
   } catch (error) {
+    nextDispatchPollAt = Date.now() + nextDispatchDelay();
     console.warn('[ZaloBot] Không đồng bộ được hàng đợi:', error?.message || error);
   } finally {
     gatewayBusy = false;
@@ -1472,7 +1474,8 @@ app.get('/api/status', (req, res) => {
       fallbackIntervalSeconds: IDLE_CHECK_MS/1000, gatewayPausedUntil: gatewayCooldown.until || null },
     classGroups:{known:classGroupUids.size,history:classGroupHistory.state},
     config: botConfig,
-    sendPacing: { minimumIntervalSeconds: 10 },
+    sendPacing: { minimumIntervalSeconds: 10, maximumIntervalSeconds: 12, random: true },
+    dispatchPolling:{busy:gatewayBusy,nextCheckAt:new Date(nextDispatchPollAt).toISOString(),maximumIdleSeconds:10},
     tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
 });

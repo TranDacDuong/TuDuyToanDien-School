@@ -1,17 +1,19 @@
 'use strict';
+const {withDeadline} = require('./delivery-policy');
 
 // One lane for every SDK message, including text, QR, receipts and group jobs.
 // Save the deadline on disk so reconnects/restarts cannot reset the interval.
-function createSendPacer({ readDeadline, writeDeadline, clock = Date.now,
+function createSendPacer({ readDeadline, writeDeadline, clock = Date.now, random = Math.random,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let tail = Promise.resolve();
   return function pace(operation) {
     const result = tail.then(async () => {
       let remaining;
       while ((remaining = Number(readDeadline() || 0) - clock()) > 0) await sleep(remaining);
-      writeDeadline(clock() + 10000);
+      const gap = 10000 + Math.floor(Math.max(0, Math.min(1, random())) * 2000);
+      writeDeadline(clock() + gap);
       try { return await operation(); }
-      finally { writeDeadline(clock() + 10000); }
+      finally { writeDeadline(clock() + gap); }
     });
     tail = result.catch(() => {});
     return result;
@@ -30,8 +32,11 @@ function installSendPacing(api, pace) {
   const original = api.sendMessage;
   api.sendMessage = function (message, threadId, type, beforeSend) {
     return pace(async () => {
-      if (beforeSend) await beforeSend();
-      return original.call(api, message, threadId, type);
+      if (beforeSend) {
+        try { await withDeadline(beforeSend, 20000, {notSent:true,label:'Final delivery check'}); }
+        catch(error) { error.notSent=true; throw error; }
+      }
+      return withDeadline(() => original.call(api, message, threadId, type), 45000);
     });
   };
   return api;
