@@ -7,6 +7,11 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Could not install updated bot dependencies.' }
         } finally { Pop-Location }
     }
+    $nodePath = (Get-Command node -ErrorAction Stop).Source
+    # Check BEFORE stopping any existing worker: a partial backend deployment
+    # must not replace a functioning sender with a fail-closed client.
+    & $nodePath (Join-Path $PSScriptRoot 'check-recovery-backend.cjs')
+    if ($LASTEXITCODE -ne 0) { throw 'Recovery backend is not ready. Existing bot was not stopped.' }
     # A separate process is necessary: restart-bot intentionally exits after its
     # port checks. Never attach the worker to the interactive batch console.
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'restart-bot.ps1') -RecoverUnresponsive

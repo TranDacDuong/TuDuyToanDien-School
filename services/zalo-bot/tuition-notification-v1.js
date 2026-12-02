@@ -8,6 +8,7 @@ const Notice=require('./tuition-notice-v1');
 const Calculation=require('../../tuition-calculation');
 const {downloadQrImage}=require('./zalo-image');
 const {requireSendAcknowledgement,sendErrorMessage}=require('./send-acknowledgement');
+const {failureDetail,prepareWithDeadline}=require('./delivery-policy');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const money=v=>new Intl.NumberFormat('vi-VN').format(Number(v)||0)+'đ';
 const short=(value,size)=>{const chars=Array.from(String(value||''));return chars.length>size?chars.slice(0,size-1).join('')+'…':chars.join('');};
@@ -105,10 +106,10 @@ async function sendNotification(job,{api,store,rpc,acknowledge,schedule,prepare=
   wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
   let media,prepared=false;
   try {
-    media=await prepare(job.payload,{startPart:job.next_part,isConfirmed:(identity,index)=>{
+    media=await prepareWithDeadline(()=>prepare(job.payload,{startPart:job.next_part,isConfirmed:(identity,index)=>{
       const base=`notice:${job.id}:${index}`,keys=Array.from({length:job.revision+1},(_,n)=>base+(n?`:retry:${n}`:''));
       return store.confirmedSend(keys,{uid:job.dispatch_uid,part:identity})!=null;
-    }});
+    }}));
     prepared=true;
     await rpc('prepareTuitionNotice',{p_id:job.id,p_token:job.token,p_manifest:media.manifest,p_text:media.text});
     for(let index=job.next_part;index<media.parts.length;index++) {
@@ -136,7 +137,7 @@ async function sendNotification(job,{api,store,rpc,acknowledge,schedule,prepare=
       if(done===false) return;
     }
   } catch(error) {
-    if(!error.deferred) await rpc('failTuitionNotice',{p_id:job.id,p_token:job.token,p_error:(prepared?'':'[Chuẩn bị ảnh] ')+sendErrorMessage(error)});
+    await rpc('failTuitionNotice',{p_id:job.id,p_token:job.token,p_error:failureDetail(error)});
   } finally {if(media) await media.cleanup().catch(error=>console.warn('[ZaloBot] Dọn ảnh học phí:',error.message));}
 }
 module.exports={prepareNotification,sendNotification,attendanceLabel,statementLines,statementSvg};

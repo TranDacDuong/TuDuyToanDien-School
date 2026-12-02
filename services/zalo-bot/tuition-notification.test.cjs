@@ -61,11 +61,12 @@ test('lost cloud ACK reuses a verified publication; explicit retry sends only an
  t.after(async()=>{store.close();if(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))await fs.rm(dir,{recursive:true,force:true});});
  let sends=0,ackFail=true,begins=0;
  const parts=[{kind:'text',content:'Common text',identity:'text'},{kind:'image',file:'fake.png',identity:'image'}];
- const options={store,schedule:()=>({allowed:true}),prepare:async()=>({text:'Common text',parts,manifest:['text','image'],cleanup:async()=>{}}),
-  rpc:async action=>{if(action==='beginTuitionNoticePart')begins++;return true;},acknowledge:async()=>{if(ackFail){ackFail=false;return false;}return true;},
+ const options={store,schedule:()=>({allowed:true}),wait:async()=>{},prepare:async()=>({text:'Common text',parts,manifest:['text','image'],cleanup:async()=>{}}),
+  rpc:async action=>{if(action==='beginTuitionNoticePart')begins++;return true;},acknowledge:async()=>!ackFail,
   api:{sendMessage:async(msg,uid,type,guard)=>{await guard();sends++;return typeof msg==='string'?{message:{msgId:100}}:{attachment:[{msgId:200}]};}}};
  const job={id:'job',token:'token',payload:{},next_part:0,revision:0,dispatch_uid:'123'};
  await sendNotification(job,options);assert.equal(sends,1);
+ ackFail=false;
  await sendNotification({...job,revision:1},options);assert.equal(sends,2);assert.equal(begins,3); // replay also begins a new cloud part
 });
 module.exports={payload};

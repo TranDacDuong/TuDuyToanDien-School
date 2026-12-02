@@ -16,6 +16,8 @@ const { createScheduler, isSendingTime, quietHoursError } = require('./tuition-r
 const { requireSendAcknowledgement } = require('./send-acknowledgement');
 const { createSendPacer, installSendPacing, fetchWithDeadline } = require('./send-pacing');
 const {nextDispatchDelay} = require('./dispatch-polling');
+const {uncertain,failureDetail,prepareWithDeadline}=require('./delivery-policy');
+const {SendObserver}=require('./send-observer');
 const { installReadOnly } = require('./zalo-read-only');
 const { sendNotification } = require('./tuition-notification');
 const TuitionNoticeCommand = require('../../tuition-notice');
@@ -70,6 +72,8 @@ let nextDispatchPollAt = 0;
 let unifiedTuitionStreak = 0;
 let gatewayBatchCount = 0;
 const pendingIncoming = new Map();
+let senderRuntime=null;
+const sendObserver=new SendObserver();
 let listenerConnected = false;
 let rejectedIncoming = [];
 let syncStateBusy = false;
@@ -185,13 +189,25 @@ async function gatewayRequest(payload) {
     error.status = response.status;
     throw error;
   }
-  return response.json();
+  const data=await response.json();
+  if(['senderState','finishSenderAttempt'].includes(payload.action)&&data.state){
+    senderRuntime=data.state;
+    localStore.db.prepare("INSERT INTO settings(key,value) VALUES('sender_runtime',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(senderRuntime));
+  }
+  return data;
+}
+
+async function checkSenderPermit(){
+  const defer=message=>{const e=Error(message);e.deferred=true;e.notSent=true;return e;};
+  if([...pendingIncoming.values()].some(p=>p.action==='finishSenderAttempt'))throw defer('Đang đồng bộ trạng thái gửi; sẽ tự kiểm tra lại');
+  let result;try{result=await gatewayRequest({action:'senderState'});}catch(error){throw defer('Chưa kiểm tra được quyền tiếp tục gửi: '+error.message);}
+  if(result.state?.protocol!==1)throw defer('Máy chủ chưa cập nhật cơ chế điều hành gửi tin');
+  if(result.state.state!=='running')throw defer(result.state.reason||'Luồng gửi đang nghỉ hoặc tạm dừng');
 }
 
 async function syncGatewayOutbox() {
   if (READ_ONLY || gatewayBusy || !zaloApi || !listenerConnected || !GATEWAY_URL || !GATEWAY_TOKEN
     || campaignStatus !== 'idle' || Date.now() < nextDispatchPollAt || Date.now()<gatewayCooldown.until) return;
-  if ([...pendingIncoming.values()].some(p => p.action.startsWith('finish'))) return;
   if (Date.now() >= nextAutomaticTuitionTickAt) {
       nextAutomaticTuitionTickAt = Date.now() + IDLE_CHECK_MS;
       // Enumerating the whole center must not hold the single Zalo sender lock.
@@ -201,6 +217,7 @@ async function syncGatewayOutbox() {
   gatewayBusy = true;
   nextDispatchPollAt = Date.now() + nextDispatchDelay();
   try {
+    await checkSenderPermit();
     const noticeSchedule=automaticTuitionScheduler.schedule();
     const yieldUnifiedTurn=unifiedTuitionStreak>=5;
     const tuition = !yieldUnifiedTurn ? await gatewayRequest({action:'claimTuitionNoticeV3',args:{p_allowed:noticeSchedule.allowed,p_slot:noticeSchedule.due?.slot||0}}) : {data:null};
@@ -237,9 +254,9 @@ async function syncGatewayOutbox() {
     let acknowledgement;
     let media;
     try {
-      media = job.learning_command ? await prepareLearningCommandMedia(job.content)
+      media = await prepareWithDeadline(async()=>job.learning_command ? await prepareLearningCommandMedia(job.content)
         : await prepareOverdueTuitionMedia(job.content) || await prepareScoreMessageMedia({ text: job.content, audience: 'parent', studentId: job.context_student_id },
-        { browserChannel: process.platform === 'win32' ? 'msedge' : undefined, omitScoreTable: true });
+        { browserChannel: process.platform === 'win32' ? 'msedge' : undefined, omitScoreTable: true }));
       if (media.errors.length) throw new Error('Không tạo được ảnh bảng điểm/phổ điểm; chưa gửi tin');
       if (media.qrUrls) {
         const {valid}=await gatewayRequest({action:'validateOverdueTuition',jobId:job.job_id});
@@ -262,10 +279,9 @@ async function syncGatewayOutbox() {
         externalId: `${job.zalo_uid}:${messageId}`,
         ...(media.isScoreNotice ? { error: `[score-parts:${media.attachments.length + 1}:${media.attachments.length + 1}]` } : {}) };
     } catch (error) {
-      if (isZaloLimitError(error)) await gatewayRequest({ action: 'pauseAutomation', reason: String(error?.message || error) });
       await acknowledgeDispatch({ action: 'finish', jobId: job.job_id,
-        status: isUncertainSendError(error) || /no message id/.test(String(error?.message)) ? 'uncertain' : 'failed',
-        error: (error.scoreProgress || '') + String(error?.message || error) });
+        status: uncertain(error) ? 'uncertain' : 'failed',
+        error: (error.scoreProgress || '')+failureDetail(error) });
       return;
     } finally {
       if (media) await media.cleanup().catch(error => console.warn('[ZaloBot] Không dọn được ảnh tạm:', error?.message));
@@ -273,7 +289,7 @@ async function syncGatewayOutbox() {
     await acknowledgeDispatch(acknowledgement);
   } catch (error) {
     nextDispatchPollAt = Date.now() + nextDispatchDelay();
-    console.warn('[ZaloBot] Không đồng bộ được hàng đợi:', error?.message || error);
+    if(!error.deferred)console.warn('[ZaloBot] Không đồng bộ được hàng đợi:', error?.message || error);
   } finally {
     gatewayBusy = false;
   }
@@ -300,7 +316,7 @@ async function sendQueuedAutomaticTuition(job) {
         jobId: claimed.id, token: claimed.token, pacing: dispatchPacing() });
       if (!sendAt) {
         if (!isSendingTime()) throw quietHoursError();
-        throw new Error('Shared Zalo dispatcher paused');
+        const error=new Error('Shared Zalo dispatcher paused');error.deferred=true;throw error;
       }
       await sleep(Math.max(0, new Date(sendAt).getTime() - Date.now()));
       if (!isSendingTime()) throw quietHoursError();
@@ -462,13 +478,8 @@ async function sendQueuedTuition(job) {
       return `${job.zalo_uid}:${requireSendAcknowledgement(sent)}`;
     });
   } catch (error) {
-    if (isZaloLimitError(error)) {
-      await gatewayRequest({ action: 'pauseAutomation', reason: String(error?.message || error) });
-    }
-    const detail = String(error?.message || error);
     await acknowledgeDispatch({ action: 'finishTuition', jobId: job.job_id,
-      status: isUncertainSendError(error) || /no message id/.test(String(error?.message)) ? 'uncertain' : 'failed',
-      error: `Chưa gửi được tin nhắn: ${detail}` });
+      status: uncertain(error) ? 'uncertain' : 'failed',error:failureDetail(error) });
     return;
   }
   let qrError = null;
@@ -477,7 +488,7 @@ async function sendQueuedTuition(job) {
     let qrStage = 'Giữ lượt gửi QR';
     try {
       const { sendAt } = await retryPreparation(() => gatewayRequest({ action: 'reserveDispatchSlot', pacing: dispatchPacing() }));
-      if (!sendAt) throw new Error('Hàng gửi Zalo đang tạm dừng');
+      if (!sendAt) {const error=new Error('Hàng gửi Zalo đang tạm dừng');error.deferred=true;throw error;}
       await sleep(Math.max(0, new Date(sendAt).getTime() - Date.now()));
       fs.mkdirSync(path.dirname(tempFile), { recursive: true });
       qrStage = 'Tải ảnh từ VietQR';
@@ -487,7 +498,6 @@ async function sendQueuedTuition(job) {
       qrSent = true;
     } catch (error) {
       qrError = `Đã gửi nội dung, ảnh QR lỗi (${error.qrStage || qrStage}): ${error?.message || error}${error?.cause?.code ? ' [' + error.cause.code + ']' : ''}`;
-      if (isZaloLimitError(error)) await gatewayRequest({ action: 'pauseAutomation', reason: String(error?.message || error) });
     } finally {
       try { fs.unlinkSync(tempFile); } catch (_) {}
     }
@@ -504,13 +514,8 @@ async function sendQueuedTuitionReceipt(job) {
       return `${job.zalo_uid}:${requireSendAcknowledgement(sent)}`;
     });
   } catch (error) {
-    if (isZaloLimitError(error)) {
-      await gatewayRequest({ action: 'pauseAutomation', reason: String(error?.message || error) });
-    }
-    const detail = String(error?.message || error);
     await acknowledgeDispatch({ action: 'finishTuitionReceipt', jobId: job.job_id,
-      status: isUncertainSendError(error) || /no message id/.test(String(error?.message)) ? 'uncertain' : 'failed',
-      error: `Chưa gửi được tin nhắn xác nhận học phí: ${detail}` });
+      status: uncertain(error) ? 'uncertain' : 'failed',error:failureDetail(error) });
     return;
   }
   await acknowledgeDispatch({ action: 'finishTuitionReceipt', jobId: job.job_id, status: 'sent', externalId });
@@ -699,6 +704,7 @@ function messageTimestamp(value) {
 }
 
 function queueZaloMessage(message, isHistory) {
+  sendObserver.observe(message,isHistory);
   if (message?.isSelf && message.type === 0 && isLearningCommand(message.data?.content)) return false;
   if(message.isSelf && typeof message.data?.content==='string' && /^#hocphi(?:\s|$)/i.test(message.data.content.trim())) return false;
   if(message?.type===1){
@@ -877,6 +883,11 @@ if (!fs.existsSync(SESSION_DIR)) {
   fs.mkdirSync(SESSION_DIR, { recursive: true });
 }
 const localStore = new LocalDatabase(path.join(SESSION_DIR,'zalo-local.sqlite'), GATEWAY_URL);
+try{senderRuntime=JSON.parse(localStore.db.prepare("SELECT value FROM settings WHERE key='sender_runtime'").get()?.value||'null');}catch(_){}
+function installControlledPacing(api){return installSendPacing(api,paceZaloSend,{
+  beforeDispatch:checkSenderPermit,observer:sendObserver,
+  onOutcome:({id,kind,detail=''})=>acknowledgeDispatch({action:'finishSenderAttempt',jobId:id,kind,detail})
+});}
 const paceZaloSend = createSendPacer({
   readDeadline: () => localStore.db.prepare("SELECT value FROM settings WHERE key='next_zalo_send_at'").get()?.value,
   writeDeadline: deadline => localStore.db.prepare("INSERT INTO settings(key,value) VALUES('next_zalo_send_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(deadline))
@@ -1094,7 +1105,7 @@ async function initZaloClient(forceQr = false) {
           console.log("[ZaloBot] Thử khôi phục đăng nhập bằng phiên đã lưu...");
           const api = await zaloInstance.login(savedSession);
           if (api) {
-            zaloApi = installReadOnly(installSendPacing(api, paceZaloSend), READ_ONLY);
+            zaloApi = installReadOnly(installControlledPacing(api), READ_ONLY);
             botStatus = 'connected';
             userInfo = { uid: api.getOwnId() };
             qrCodeDataUrl = null;
@@ -1145,7 +1156,7 @@ async function initZaloClient(forceQr = false) {
       }
     }).then(api => {
       if (api) {
-        zaloApi = installReadOnly(installSendPacing(api, paceZaloSend), READ_ONLY);
+        zaloApi = installReadOnly(installControlledPacing(api), READ_ONLY);
         botStatus = 'connected';
         userInfo = { uid: api.getOwnId() };
         qrCodeDataUrl = null;
@@ -1476,6 +1487,7 @@ app.get('/api/status', (req, res) => {
     config: botConfig,
     sendPacing: { minimumIntervalSeconds: 10, maximumIntervalSeconds: 12, random: true },
     dispatchPolling:{busy:gatewayBusy,nextCheckAt:new Date(nextDispatchPollAt).toISOString(),maximumIdleSeconds:10},
+    senderRuntime,
     tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
 });

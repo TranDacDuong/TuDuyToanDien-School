@@ -604,6 +604,8 @@ aside.panel { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); 
 .zalo-batch-body { white-space:pre-wrap; margin-top:6px; }
 .zalo-batch-error { color:#a12630; margin-bottom:5px; }
 .zalo-batch-status { margin:5px 0 10px; }
+.zalo-batches [data-sender] {padding:12px;border:1px solid #cddcf0;background:#f4f8ff;border-radius:8px;margin-bottom:14px;overflow-wrap:anywhere;}
+.zalo-batches [data-sender] p {margin:8px 0;font-size:14px;line-height:1.5;}
 .zalo-batch-pager { margin-top:10px; }
 .zalo-dispatch-dialog td { overflow-wrap:anywhere; }
 .zalo-dispatch-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
@@ -726,7 +728,7 @@ aside.panel { border-right: 1px solid #dce1e8; }
 <script src="conversation-tuition-actions.js?v=20261130-scheduled-tuition" defer></script>
 <script src="conversation-family-info.js?v=20261017-chat1" defer></script>
 <script src="messages-workspace.js?v=20261113-zalo-name" defer></script>
-<script src="zalo-send-batches.js?v=20261202-mobile-campaigns"></script>
+<script src="zalo-send-batches.js?v=20261202-sender-recovery"></script>
 <script src="message-automations-entry.js?v=20261202-mobile-campaigns" defer></script>
 <style>
 .message-automations-dialog { width:min(1260px,calc(100vw - 20px));height:calc(100dvh - 20px);max-height:none;padding:8px;border:1px solid #d9e1e9;border-radius:8px; }

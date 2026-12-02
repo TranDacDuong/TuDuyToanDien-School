@@ -56,7 +56,7 @@ class GatewayQueue {
             this.onResult(payload, 'rejected');
           } else {
             payload.attempts = (payload.attempts || 0) + 1;
-            payload.retryAt = this.now() + Math.min(300000, 1000 * 2 ** Math.min(payload.attempts, 8));
+            payload.retryAt = this.now() + Math.min(payload.action.startsWith('finish')?10000:300000, 1000 * 2 ** Math.min(payload.attempts, 8));
             this.persist();
           }
         }

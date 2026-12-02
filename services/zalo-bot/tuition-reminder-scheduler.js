@@ -9,6 +9,7 @@ const TuitionNotice = require('../../tuition-notice');
 const TuitionCalculation = require('../../tuition-calculation');
 const { basisComponent } = require('../../tuition-discounts');
 const { sendErrorMessage } = require('./send-acknowledgement');
+const {failureDetail,prepareWithDeadline}=require('./delivery-policy');
 
 function vnDate(now = new Date()) {
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('Invalid clock');
@@ -148,7 +149,7 @@ function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarD
       try {
         if (!isSendingTime(clock())) return await defer(index);
         // Download and reserve pacing BEFORE the final ledger check, not after it.
-        prepared = preparePart ? await preparePart(job.payload.parts[index], job, index) : null;
+        prepared = preparePart ? await prepareWithDeadline(()=>preparePart(job.payload.parts[index], job, index)) : null;
         const actual = plan(clock(), convert);
         const approved = await call('begin_automatic_tuition_part', {
           p_id: job.id, p_token: job.token, p_index: index,
@@ -164,7 +165,7 @@ function createScheduler({ rpc, bank, clock = () => new Date(), convert = lunarD
       } catch (error) {
         if (error.code === 'AUTOMATIC_TUITION_QUIET_HOURS') return await defer(index);
         await call('uncertain_automatic_tuition_reminder', {
-          p_id: job.id, p_token: job.token, p_error: sendErrorMessage(error)
+          p_id: job.id, p_token: job.token, p_error: failureDetail(error)
         });
         return { id: job.id, status: 'uncertain' };
       } finally {

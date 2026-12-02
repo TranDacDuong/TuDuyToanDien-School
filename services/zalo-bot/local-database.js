@@ -3,6 +3,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const {uncertain}=require('./delivery-policy');
 
 const digest = value => createHash('md5').update(value, 'utf8').digest('hex');
 const eventKey = payload => payload.action?.startsWith('finish') ? `ack:${payload.action}:${payload.jobId}` : payload.externalId;
@@ -106,7 +107,7 @@ class LocalDatabase {
       return result;
     } catch (error) {
       const message=published ? `Uncertain delivery: cannot persist verified receipt: ${error.message || error}` : String(error.message || error);
-      const status=/timeout|timed out|network|fetch failed|econn|socket|connection|abort|reset|no.*message.*id|missing.*message|uncertain/i.test(message) ? 'uncertain' : 'failed';
+      const status=published||uncertain(error)?'uncertain':'failed';
       try { this.db.prepare('UPDATE effects SET status=?,error=?,updated_at=? WHERE key=?')
         .run(status,message.slice(0,500),new Date().toISOString(),key); } catch (_) { /* An existing 'sending' row still blocks replay. */ }
       if(published) throw new Error(message,{cause:error});

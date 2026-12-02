@@ -5,8 +5,10 @@
   const waiting = new Set(['pending', 'queued', 'not_found', 'not_friend', 'invited', 'greeted']);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const date = value => value ? new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '';
+  const readableError=value=>String(value||'').replace(/\[(retryable:not-sent|deferred:sender)\]\s*/g,'');
   let sb, dialog, batch, categoryView, classView, batchOffset = 0, itemOffset = 0, revision = 0, busy = false;
   let rows = [], items = [], overview = [], timer, historyMode = false;
+  let sender=null,senderClockOffset=0,countdownTimer,errorsOnly=false,scheduleDialog;
 
   function button(label, command, value = '') {
     return `<button type="button" data-command="${command}" data-value="${escape(value)}">${escape(label)}</button>`;
@@ -26,13 +28,44 @@
         <span data-global style="display:contents"></span>
       </div>
       <div class="zalo-batch-status" role="status"></div>
+      <section data-sender hidden aria-label="Điều hành luồng gửi của tài khoản"></section>
       <div class="zalo-dispatch-table-wrap" data-content></div>`;
     dialog.addEventListener('click', onClick);
-    dialog.addEventListener('close', () => { revision++; clearInterval(timer); });
+    dialog.addEventListener('close', () => { revision++; clearInterval(timer);clearInterval(countdownTimer); });
     document.body.appendChild(dialog);
   }
 
   const status = message => { dialog.querySelector('[role=status]').textContent = message; };
+  function renderSender(){
+    const host=dialog.querySelector('[data-sender]');host.hidden=!sender;if(!sender)return;
+    const names={running:'Đang cho phép gửi',paused:'Đã tạm dừng thủ công',cooldown:'Đang nghỉ để phục hồi luồng gửi',scheduled:'Đã hẹn giờ tiếp tục',cancelled:'Đã hủy phần còn lại'};
+    host.innerHTML=`<h3>Luồng gửi của tài khoản</h3><p><strong>${escape(names[sender.state]||sender.state)}</strong> · ${escape(sender.reason||'')}</p>
+      ${sender.resume_at?`<p>Tự tiếp tục: ${escape(date(sender.resume_at))} · <span data-countdown></span></p>`:''}
+      ${sender.waiting_retries?`<p>${sender.waiting_retries} tin chờ thử lần 2; sớm nhất ${escape(date(sender.next_retry_at))}.</p>`:''}
+      <p>Thao tác dưới đây áp dụng cho toàn bộ hàng đợi. Tin đã gửi không được gửi lại; tin đang gửi có thể hoàn tất.</p>
+      <div class="zalo-dispatch-controls">${button('Tiếp tục ngay','sender-resume')}${button('Tạm dừng','sender-pause')}${button('Hẹn tiếp tục','sender-schedule')}${button('Hủy phần còn lại','sender-cancel')}</div>`;
+    updateCountdown();
+  }
+  function updateCountdown(){const host=dialog?.querySelector('[data-countdown]');if(!host||!sender?.resume_at)return;
+    const seconds=Math.max(0,Math.ceil((Date.parse(sender.resume_at)-Date.now()-senderClockOffset)/1000));
+    host.textContent=seconds?`${Math.floor(seconds/3600)} giờ ${Math.floor(seconds%3600/60)} phút ${seconds%60} giây`:'Đã đến giờ; đang kiểm tra lại trạng thái';
+  }
+  async function controlSender(action,resumeAt=null){
+    if(!sender)throw Error('Chưa tải được trạng thái luồng gửi.');
+    const {data,error}=await sb.rpc('control_zalo_sender',{p_action:action,p_revision:sender.revision,p_resume_at:resumeAt});
+    if(error)throw error;sender=data;status('Đã cập nhật điều hành luồng gửi.');await load();
+  }
+  function openSchedule(){
+    if(!scheduleDialog){scheduleDialog=document.createElement('dialog');scheduleDialog.className='zalo-dispatch-dialog';
+      scheduleDialog.innerHTML='<form><h2>Hẹn tiếp tục gửi</h2><label>Thời gian tiếp tục (giờ Việt Nam)<input name="resumeAt" type="datetime-local" required style="display:block;width:100%;font:inherit;font-size:16px;margin:12px 0;padding:12px"></label><p data-schedule-error role="status"></p><button type="button" data-close-schedule>Đóng</button><button type="submit">Lưu giờ tiếp tục</button></form>';
+      scheduleDialog.querySelector('[data-close-schedule]').onclick=()=>scheduleDialog.close();
+      scheduleDialog.querySelector('form').onsubmit=async event=>{event.preventDefault();const submit=event.submitter;submit.disabled=true;
+        try{await controlSender('schedule',new Date(scheduleDialog.querySelector('input').value+':00+07:00').toISOString());scheduleDialog.close();}
+        catch(error){scheduleDialog.querySelector('[data-schedule-error]').textContent=error.message;}finally{submit.disabled=false;}};
+      document.body.append(scheduleDialog);}
+    scheduleDialog.querySelector('input').value=new Date(Date.now()+senderClockOffset+8*3600000).toISOString().slice(0,16);
+    scheduleDialog.querySelector('[data-schedule-error]').textContent='';scheduleDialog.showModal();
+  }
 
   function progress(row) {
     return `<strong>${row.sent}/${row.total} đã gửi</strong><br>${row.waiting} chờ · ${row.processing} đang gửi · ${row.errors} lỗi · ${row.uncertain || 0} chưa xác nhận · ${row.skipped} bỏ qua`;
@@ -60,7 +93,7 @@
   function itemActions(item) {
     const out = [];
     if (waiting.has(item.status) || (['web', 'notice'].includes(item.queue) && ['failed', 'uncertain'].includes(item.status))) out.push(button('Bỏ qua', 'skip', item.id));
-    if (item.queue === 'evaluation_missing' || (item.status === 'failed' && (item.queue !== 'tuition' || item.completed_parts === 0)) || (item.queue === 'notice' && item.status === 'uncertain' && !item.awaiting_second_scan)) out.push(button('Gửi lại', 'retry', item.id));
+    if (!item.awaiting_second_scan && (item.queue === 'evaluation_missing' || (item.status === 'failed' && (item.queue !== 'tuition' || item.completed_parts === 0)) || (item.queue === 'notice' && item.status === 'uncertain'))) out.push(button('Gửi lại', 'retry', item.id));
     if (item.queue === 'tuition' && item.status === 'sent' && item.completed_parts < item.total_parts && item.error_message) out.push(button('Gửi bù QR', 'repairQr', item.id));
     if (item.parent_id) out.push(button('Mở hội thoại', 'thread', item.parent_id));
     return out.join(' ');
@@ -80,13 +113,14 @@
     const controls = `<div class="zalo-dispatch-controls">${button('← Tổng quan', 'home')} ${categoryView ? button('Các đợt cũ', 'back') : ''}
       ${!batch && categoryView === 'evaluation' ? (overview.find(row => row.category === categoryView)?.classes || []).map(name => button(name, 'class', name)).join('') + (classView ? button('Tất cả lớp', 'class') : '') : ''}
       ${canPause ? button('Tạm dừng đợt', 'pause') + button('Tiếp tục đợt', 'resume') : ''}
-      ${batch ? button('Bỏ qua lượt đang chờ', 'skip') + button('Gửi lại lượt lỗi', 'retry') : ''}</div>`;
+      ${batch ? button('Bỏ qua lượt đang chờ', 'skip') + button('Gửi lại lượt lỗi', 'retry') : ''}
+      ${button(errorsOnly?'Xem tất cả':'Xem tin lỗi','filter-errors')}</div>`;
     return `<h3>${escape(title || 'Chi tiết đợt gửi')}</h3>${controls}${items.length ? `<table><thead><tr><th>Người nhận</th><th>Lần gửi thành công gần nhất</th><th>Trạng thái lần gửi mới nhất</th><th>Chi tiết</th><th>Thao tác</th></tr></thead><tbody>${items.map(item => `
       <tr><td><strong>${escape(item.parent_name || 'Chưa có tên Zalo')}</strong><br>${escape(item.student_name || '')}<br>${escape(item.class_name || item.title || '')}${item.lesson_day ? `<br>${escape(item.lesson_day.split('-').reverse().join('/'))}` : ''}</td>
       <td>${escape(date(item.last_success) || '—')}</td>
-      <td>${escape(item.paused && (waiting.has(item.status) || item.awaiting_second_scan) ? 'Tạm dừng' : item.awaiting_second_scan ? 'Chờ quét lượt 2' : states[item.status] || item.status)}
+      <td>${escape(item.paused && (waiting.has(item.status) || item.awaiting_second_scan) ? 'Tạm dừng' : item.awaiting_second_scan ? 'Chờ thử lần 2' : item.retry_state==='requeued'&&['failed','uncertain'].includes(item.status)?'Đã kết thúc sau lần thử 2':states[item.status] || item.status)}
       ${partStatus(item)}<br>${escape(date(item.updated_at))}</td>
-      <td>${item.error_message ? `<div class="zalo-batch-error">${escape(item.error_message)}</div>` : ''}${item.body ? `<details><summary>Xem nội dung</summary><div class="zalo-batch-body">${escape(item.body)}</div></details>` : ''}</td>
+      <td>${item.error_message ? `<div class="zalo-batch-error">${escape(readableError(item.error_message))}</div>` : ''}${item.body ? `<details><summary>Xem nội dung</summary><div class="zalo-batch-body">${escape(item.body)}</div></details>` : ''}</td>
       <td>${itemActions(item)}</td></tr>`).join('')}</tbody></table>` : '<p>Không tìm thấy lượt gửi trong đợt này.</p>'}${pager(itemOffset,100,items.length)}`;
   }
 
@@ -98,17 +132,20 @@
     const selectedCategory = categoryView || null;
     const recipients = !!(selectedBatch || (categoryView && !historyMode));
     const query = recipients
-      ? sb.rpc('list_zalo_recipient_status', { p_category: selectedCategory || null, p_batch: selectedBatch, p_offset: itemOffset, p_class: classView || null })
+      ? sb.rpc('list_zalo_recipient_status', { p_category: selectedCategory || null, p_batch: selectedBatch, p_offset: itemOffset, p_class: classView || null,p_state:errorsOnly?'errors':null })
       : historyMode ? sb.rpc('list_zalo_send_batches', { p_category: selectedCategory, p_offset: batchOffset })
       : sb.rpc('get_zalo_send_overview');
-    const [result, dispatch, automatic] = await Promise.all([query,
+    const [result, dispatch, automatic,runtime] = await Promise.all([query,
       sb.rpc('get_mindup_zalo_dispatch_status'),
-      sb.rpc('control_automatic_tuition', { p_action: 'status' })
+      sb.rpc('control_automatic_tuition', { p_action: 'status' }),
+      sb.rpc('get_zalo_sender_runtime')
     ]);
     if (request !== revision || !dialog.open) return;
     content.removeAttribute('aria-busy');
+    sender=runtime.data?.protocol===1?runtime.data:null;
+    if(sender?.server_now)senderClockOffset=Date.parse(sender.server_now)-Date.now();renderSender();
     dialog.querySelector('[data-global]').innerHTML = [
-      dispatch.data ? button(dispatch.data.paused ? 'Tiếp tục hàng gửi chung' : 'Tạm dừng hàng gửi chung', 'global', dispatch.data.paused ? 'resume' : 'pause') : '',
+      dispatch.data&&!sender ? button(dispatch.data.paused ? 'Tiếp tục hàng gửi chung' : 'Tạm dừng hàng gửi chung', 'global', dispatch.data.paused ? 'resume' : 'pause') : '',
       dispatch.data?.paused && dispatch.data.reason ? `<span>${escape(dispatch.data.reason)}</span>` : '',
       automatic.data ? button(automatic.data.paused ? 'Bật nhắc học phí tự động' : 'Dừng nhắc học phí tự động', 'automatic', automatic.data.paused ? 'resume' : 'pause') : ''
     ].join('');
@@ -145,6 +182,9 @@
     if (command === 'back') { batch = null; historyMode = true; batchOffset = 0; return load(); }
     if (command === 'home') { batch = categoryView = classView = null; historyMode = false; return load(); }
     if (command === 'refresh') return load();
+    if(command==='sender-schedule')return openSchedule();
+    if(command==='filter-errors'){errorsOnly=!errorsOnly;itemOffset=0;return load();}
+    if(command==='sender-cancel'&&!confirm('Hủy toàn bộ phần chưa gửi trong hàng đợi của tài khoản, kể cả các tin chờ thử lại? Tin đã gửi và tin đang gửi được giữ nguyên.'))return;
     if (command === 'page') {
       if (batch || (categoryView && !historyMode)) itemOffset += Number(value);
       else batchOffset += Number(value);
@@ -161,7 +201,9 @@
     busy = true;
     target.disabled = true;
     try {
-      if (command === 'wake') {
+      if(command.startsWith('sender-')){
+        await controlSender(command.slice(7));
+      }else if (command === 'wake') {
         const response = await fetch('http://127.0.0.1:3456/api/check-work', { method: 'POST', signal: AbortSignal.timeout(8000) });
         const result = await response.json();
         if (!response.ok || !result.accepted) throw new Error(result.error || 'Bot chưa nhận tín hiệu.');
@@ -206,8 +248,10 @@
       classView = null;
       historyMode = false;
       batchOffset = itemOffset = 0;
+      errorsOnly=false;
       status('');
       if (!dialog.open) dialog.showModal();
+      clearInterval(countdownTimer);countdownTimer=setInterval(updateCountdown,1000);
       clearInterval(timer);
       timer = setInterval(() => {
         if (dialog.open && !busy && !document.hidden && !dialog.querySelector('details[open]') && !dialog.querySelector('[data-content]').contains(document.activeElement)) load();

@@ -4,11 +4,14 @@ test('phone can open composer and campaign status from a conversation, without l
  const strip=s=>s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
  const stub=`<script>
  window.calls=[];
+ window.sender={protocol:1,state:'cooldown',reason:'3 phản hồi rỗng liên tiếp',resume_at:new Date(Date.now()+900000).toISOString(),revision:1,server_now:new Date().toISOString(),waiting_retries:2};
  window.sb={rpc:async(name,args)=>{calls.push({name,args});let data=true;
  if(name==='message_automation_console')data={campaigns:[{id:'campaign',name:'Thông báo đổi địa điểm trung tâm',author:'Admin',send_at:'2026-12-02T05:00:00Z',state:'scheduled',recurrence:'once',total:188,sent:62,failed:119,pending:7}],classes:[{id:'class',name:'Toán 9'}]};
  if(name==='preview_message_campaign')data=[{parent_id:'parent',parent_name:'Phụ huynh thử nghiệm',students:'An và Bình',classes:'Toán 9',linked:true,content:'Thông báo An và Bình'}];
  if(name==='get_mindup_zalo_dispatch_status')data={paused:false};
  if(name==='control_automatic_tuition')data={paused:false};
+ if(name==='get_zalo_sender_runtime')data=sender;
+ if(name==='control_zalo_sender'){if(args.p_revision!==sender.revision)throw Error('Stale revision');sender={...sender,revision:sender.revision+1,state:({resume:'running',pause:'paused',schedule:'scheduled',cancel:'cancelled'})[args.p_action],resume_at:args.p_resume_at,reason:'Đã cập nhật'};data=sender;}
  if(name==='get_zalo_send_overview')data=[{category:'campaign',batch_key:'campaign:batch',title:'Thông báo đổi địa điểm trung tâm',total:188,sent:62,waiting:7,processing:0,errors:0,uncertain:119,skipped:0}];
  if(name==='list_zalo_recipient_status')data=[{id:'job',queue:'web',category:'campaign',batch_key:'campaign:batch',title:'Thông báo đổi địa điểm trung tâm',parent_name:'Phụ huynh thử nghiệm',student_name:'An',status:'uncertain',error_message:'Chưa có xác nhận gửi',body:'Thông báo địa điểm mới để phụ huynh đưa con đến học.'}];
  return {data,error:null};}};
@@ -29,8 +32,16 @@ test('phone can open composer and campaign status from a conversation, without l
   for(const id of ['messageAutomationsEntry','zaloBatchesEntry']){const b=await page.locator('#'+id).boundingBox();assert.ok(b&&b.x>=0&&b.x+b.width<=width&&b.height>=44);}
  }
  await page.getByRole('button',{name:'Trạng thái đợt gửi',exact:true}).click();await page.getByText('62/188 đã gửi',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Tiếp tục ngay',exact:true}).click();await page.getByText('Đang cho phép gửi',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Tạm dừng',exact:true}).click();await page.getByText('Đã tạm dừng thủ công',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Hẹn tiếp tục',exact:true}).click();await page.locator('input[name=resumeAt]').fill('2030-12-02T15:30');
+ await page.getByRole('button',{name:'Lưu giờ tiếp tục',exact:true}).click();await page.getByText('Đã hẹn giờ tiếp tục',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>calls.filter(c=>c.name==='control_zalo_sender').at(-1).args.p_resume_at),'2030-12-02T08:30:00.000Z');
+ page.on('dialog',d=>d.accept());await page.getByRole('button',{name:'Hủy phần còn lại',exact:true}).click();await page.getByText('Đã hủy phần còn lại',{exact:true}).waitFor();
  assert.ok(await page.locator('.zalo-batches').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
  await page.getByRole('button',{name:'Xem đợt',exact:true}).click();await page.getByText('Chưa có xác nhận gửi',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Xem tin lỗi',exact:true}).click();
+ await page.waitForFunction(()=>calls.some(c=>c.name==='list_zalo_recipient_status'&&c.args.p_state==='errors'));
  assert.equal(await page.locator('.zalo-batches td').first().getAttribute('data-label'),'Người nhận');
  assert.ok(await page.locator('.zalo-batches').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
  await page.screenshot({path:'scratch/mobile-campaign-status.png'});

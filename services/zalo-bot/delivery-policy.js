@@ -6,6 +6,7 @@ function uncertain(error) {
 }
 function failureDetail(error) {
   const message = String(error?.message || error);
+  if(error?.deferred)return ('[deferred:sender] '+message).slice(0,500);
   return ((uncertain(error) ? '' : SAFE_RETRY) + message).slice(0, 500);
 }
 async function withDeadline(operation, ms, { notSent = false, label = 'Zalo send' } = {}) {

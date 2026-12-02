@@ -51,6 +51,12 @@ Deno.serve(async (request) => {
 
   try {
     const payload = await request.json();
+    if(payload.action==='senderState')return json({state:await rpc('get_zalo_sender_runtime',{})});
+    if(payload.action==='finishSenderAttempt'){
+      if(typeof payload.jobId!=='string'||!/^[0-9a-f-]{36}$/i.test(payload.jobId)||!['sent','empty','limited','failed','uncertain'].includes(payload.kind)
+        ||typeof payload.detail!=='string'||payload.detail.length>500)return json({error:'Invalid sender outcome'},400);
+      return json({result:'acknowledged',state:await rpc('record_zalo_sender_outcome',{p_id:payload.jobId,p_kind:payload.kind,p_detail:payload.detail})});
+    }
     if (payload.action === 'monthlyAttendanceTick') {
       return json({ data: await rpc('monthly_attendance_worker_tick', {}) });
     }
