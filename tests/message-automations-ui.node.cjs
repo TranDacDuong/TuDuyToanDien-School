@@ -41,6 +41,11 @@ test('automation editor previews, groups, validates, schedules and fits desktop/
  assert.equal(await page.evaluate(()=>calls.some(c=>/save|control/.test(c.name))),false);
  await page.getByLabel('Tên đợt gửi',{exact:true}).fill('Chúc mừng 20/10');await page.locator('#sendAt').fill('2030-10-20T08:00');
  await page.locator('#template').fill('Kính gửi ');await page.locator('#variable').selectOption('Ten_phu_huynh');assert.equal(await page.locator('#template').inputValue(),'Kính gửi #ten_phu_huynh');
+ await page.locator('#template').fill('Xin chào , cảm ơn.');
+ await page.locator('#template').evaluate(e=>e.setSelectionRange(9,9));
+ await page.getByRole('button',{name:'Chèn tên học sinh',exact:true}).click();
+ assert.equal(await page.locator('#template').inputValue(),'Xin chào #ten_hoc_sinh, cảm ơn.');
+ assert.equal(await page.locator('#previewText').innerText(),'Xin chào An và Bình, cảm ơn.');
  await page.locator('#template').fill('Chúc mẹ của #ten_hoc_sinh một ngày hạnh phúc.');
  await page.screenshot({path:'scratch/message-automations-desktop.png'});
  await page.setViewportSize({width:390,height:844});

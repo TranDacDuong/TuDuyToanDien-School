@@ -188,7 +188,9 @@
   $('recipientSearch').oninput=renderRecipients;
   $('selectAll').onclick=()=>{selectionMode='selected';visibleRecipients().forEach(r=>selected.add(r.parent_id));renderRecipients();updatePreviewLocal();};
   $('selectNone').onclick=()=>{selectionMode='selected';visibleRecipients().forEach(r=>selected.delete(r.parent_id));renderRecipients();updatePreviewLocal();};
-  $('variable').onchange=()=>{if(!$('variable').value)return;const field=$('template');field.setRangeText('#'+$('variable').value.toLowerCase(),field.selectionStart,field.selectionEnd,'end');$('variable').value='';field.focus();updatePreviewLocal();};
+  function insertVariable(key) {const field=$('template');field.setRangeText('#'+key.toLowerCase(),field.selectionStart,field.selectionEnd,'end');field.focus();updatePreviewLocal();}
+  $('variable').onchange=()=>{if(!$('variable').value)return;insertVariable($('variable').value);$('variable').value='';};
+  $('insertStudentName').onclick=()=>insertVariable('Ten_hoc_sinh');
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
   $('editor').addEventListener('close',()=>generation++);
   $('overdueVariable').onchange=()=>{if(!$('overdueVariable').value)return;const field=$('systemContent');field.setRangeText('['+$('overdueVariable').value+']',field.selectionStart,field.selectionEnd,'end');$('overdueVariable').value='';field.focus();};

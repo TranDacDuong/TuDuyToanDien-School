@@ -9,7 +9,7 @@
 <script src="tuition-discounts.js?v=20261118-trial-billing" defer></script>
 <script src="tuition-calculation.js?v=20261201-rate-history" defer></script>
 <script src="tuition-notice.js?v=20261130-scheduled-tuition" defer></script>
-<script src="message-automations.js?v=20261201-personalized" defer></script>
+<script src="message-automations.js?v=20261202-student-name" defer></script>
 </head>
 <body>
 <header><h1>Tin nhắn tự động</h1><div class="commands"><button id="refresh" type="button">Cập nhật</button><button id="create" class="primary" type="button" disabled>Tạo tin nhắn</button></div></header>
@@ -27,6 +27,8 @@
 <label>Hết hạn sau thời điểm gửi<select id="windowHours"><option value="6">6 giờ</option><option value="12">12 giờ</option><option value="24" selected>24 giờ</option><option value="48">48 giờ</option><option value="168">7 ngày</option></select></label>
 <label>Chèn thông tin<select id="variable"><option value="">Chọn thông tin…</option value="Ten_hoc_sinh">Tên học sinh</option><option value="Ten_phu_huynh">Tên phụ huynh</option><option value="Ten_lop">Tên lớp</option><option value="Ngay_gui">Ngày gửi</option><option value="Ten_trung_tam">Tên trung tâm</option></select></label>
 <label>Nội dung<textarea id="template" rows="10" maxlength="4000" required></textarea></label>
+<button type="button" id="insertStudentName">Chèn tên học sinh</button>
+<p>Tên sẽ tự điền theo con của từng phụ huynh khi gửi. Không cần chọn tên học sinh trong nội dung mẫu.</p>
 <p>Gõ hoặc chèn: #ten_hoc_sinh, #ten_phu_huynh, #ten_lop, #ngay_gui, #ten_trung_tam. Phụ huynh có nhiều con nhận một tin gộp tên các con trong phạm vi lớp đã chọn.</p>
 <label>Phạm vi lớp học<select id="classes" multiple size="5" aria-label="Phạm vi lớp học"></select></label>
 <label><input id="allClasses" type="checkbox" checked> Tất cả lớp trong phạm vi phụ trách</label>
