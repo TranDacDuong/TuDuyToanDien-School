@@ -32,7 +32,9 @@ try {
     $outLog = Join-Path $logDir "worker-$stamp.stdout.log"
     $errLog = Join-Path $logDir "worker-$stamp.stderr.log"
     $worker = Start-Process -FilePath $nodePath -ArgumentList 'server.js' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
-    $deadline = (Get-Date).AddSeconds(20)
+    # Restored SQLite journals can take longer than 20 seconds to open. Do not
+    # report a failed launch while the verified background worker is still loading.
+    $deadline = (Get-Date).AddSeconds(120)
     do {
         if ($worker.HasExited) { throw "Bot exited. See $errLog" }
         try {
