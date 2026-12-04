@@ -6,7 +6,7 @@
   const refresh = document.querySelector('#refresh');
   const files = client.storage.from('mindup-print-pdfs');
   const states = {
-    draft: 'Chưa gửi', pending: 'Chờ duyệt', approved: 'Đã duyệt',
+    draft: 'Chưa gửi', pending: 'Chờ duyệt', approved: 'Đã duyệt theo luồng in thủ công',
     queued: 'Đang chờ laptop', printing: 'Laptop đang xử lý', review: 'Cần kiểm tra máy in',
     submitted: 'Đã gửi lệnh in', cancelled: 'Đã hủy'
   };
@@ -19,6 +19,10 @@
   }
 
   async function advance(id, action) {
+    if (action === 'queue_legacy') {
+      read(await client.rpc('queue_legacy_print_request', { p_id: id }));
+      return;
+    }
     if (action === 'approve' || action === 'cancel_queued') {
       const rows = read(await client.rpc('manage_automatic_print', {
         p_id: id, p_action: action === 'approve' ? 'approve' : 'cancel'
@@ -101,6 +105,11 @@
         const instructions = document.createElement('p');
         instructions.textContent = 'Mở PDF trên laptop trung tâm, chọn In và nhập các tùy chọn trên. Sau khi Windows nhận lệnh, bấm xác nhận bên dưới.';
         card.append(title, details, instructions, actions);
+        addButton(actions, 'Gửi tới laptop để in', async () => {
+          if (window.confirm('Chỉ gửi nếu tài liệu này chưa được in. Gửi lệnh tới laptop?')) {
+            await change('queue_legacy');
+          }
+        });
         addButton(actions, 'Xác nhận đã gửi lệnh in', () => change('submitted'));
         addButton(actions, 'Hủy trước khi in', () => change('cancel'));
       } else {
