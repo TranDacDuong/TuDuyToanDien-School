@@ -52,6 +52,15 @@ Deno.serve(async (request) => {
   try {
     const payload = await request.json();
     if(payload.action==='senderState')return json({state:await rpc('get_zalo_sender_runtime',{})});
+    if(payload.action==='ackWorkWakeups'){
+      const ids=payload.ids;
+      if(!Array.isArray(ids)||ids.length<1||ids.length>12||
+        !ids.every(id=>typeof id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) {
+        return json({error:'Invalid wakeup identifiers'},400);
+      }
+      const pending=await rpc('acknowledge_zalo_wakeups',{p_ids:ids});
+      return json({ok:true,pending});
+    }
     if(payload.action==='finishSenderAttempt'){
       if(typeof payload.jobId!=='string'||!/^[0-9a-f-]{36}$/i.test(payload.jobId)||!['sent','empty','limited','failed','uncertain'].includes(payload.kind)
         ||typeof payload.detail!=='string'||payload.detail.length>500)return json({error:'Invalid sender outcome'},400);
@@ -224,6 +233,10 @@ Deno.serve(async (request) => {
           p_job_id:job.job_id,p_status:'failed',p_error:'Cần cập nhật bot trước khi gửi kết quả tra cứu.',
         });
         return json({job:null});
+      }
+      if (!job && payload.pollHints === true) {
+        const retryAfterMs = await rpc('zalo_dispatch_poll_hint', {p_automatic_allowed:schedule?.allowed === true});
+        return json({job:null,retryAfterMs});
       }
       return json({ job });
     }

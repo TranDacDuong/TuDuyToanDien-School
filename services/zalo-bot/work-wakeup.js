@@ -19,6 +19,17 @@ class WorkWakeup {
     this.nextConnectAt = 0;
     this.status = 'disconnected';
     this.lastError = null;
+    this.pendingAcks = new Set();
+    this.acking = false;
+    this.nextAckAt = 0;
+  }
+  receive(payload) {
+    if (!['dispatch', 'parents', 'groups', 'storage', 'links', 'all'].includes(payload?.kind)) return;
+    this.wake(payload.kind);
+    if (typeof payload.signalId === 'string' &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.signalId)) {
+      this.pendingAcks.add(payload.signalId);
+    }
   }
   async connect() {
     if (this.client || this.connecting || this.clock() < this.nextConnectAt) return;
@@ -33,7 +44,7 @@ class WorkWakeup {
       this.client = client;
       client.channel(config.topic, { config: { broadcast: { self: false } } })
         .on('broadcast', { event: 'work' }, ({ payload }) => {
-          if (['dispatch', 'parents', 'groups', 'storage', 'links', 'all'].includes(payload?.kind)) this.wake(payload.kind);
+          this.receive(payload);
         }).subscribe(status => {
           this.status = status;
           if (status === 'SUBSCRIBED') { this.lastError = null; this.wake('all'); }
@@ -44,6 +55,22 @@ class WorkWakeup {
       this.status = 'disconnected';
       if (this.client) { this.client.disconnect(); this.client = null; }
     } finally { this.connecting = false; }
+  }
+  async acknowledge() {
+    if (this.acking || !this.pendingAcks.size || this.clock() < this.nextAckAt) return;
+    this.acking = true;
+    const ids = [...this.pendingAcks].slice(0, 12);
+    try {
+      const result = await this.request({action:'ackWorkWakeups', ids});
+      if (result.ok !== true) throw new Error('Wakeup acknowledgment not confirmed');
+      for (const id of ids) this.pendingAcks.delete(id);
+      if (Array.isArray(result.pending)) {
+        for (const signal of result.pending) this.receive(signal);
+      }
+    } finally {
+      this.nextAckAt = this.clock() + 10000;
+      this.acking = false;
+    }
   }
   close() { this.client?.disconnect(); this.client = null; }
 }

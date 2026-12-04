@@ -81,15 +81,13 @@ let syncLinkRevision = null;
 let nextSyncLinksAt = 0;
 const gatewayCooldown = new GatewayCooldown();
 const pendingWorkWakeups = new Set();
-// Keep draining after skipped/temporarily unavailable claims; idle fallback remains hourly.
-let workDrainUntil = Date.now() + IDLE_CHECK_MS;
 const workWakeup = new WorkWakeup({ request: payload => gatewayRequest(payload),
   wake: kind => pendingWorkWakeups.add(kind), createClient: (url, options) => new RealtimeClient(url, options) });
 function applyWorkWakeups() {
   if (gatewayBusy || !listenerConnected || !pendingWorkWakeups.size) return;
   const kinds = new Set(pendingWorkWakeups); pendingWorkWakeups.clear();
   const has = kind => kinds.has('all') || kinds.has(kind);
-  if (has('dispatch')) { nextDispatchPollAt = 0; workDrainUntil = Date.now() + IDLE_CHECK_MS; }
+  if (has('dispatch')) nextDispatchPollAt = 0;
   if (has('parents')) { nextManualParentPollAt = 0; nextParentPollAt = 0; }
   if (has('groups')) { nextClassGroupPoll = 0; nextClassGroupState = 0; }
   if (has('storage')) {
@@ -202,7 +200,12 @@ async function checkSenderPermit(){
   if([...pendingIncoming.values()].some(p=>p.action==='finishSenderAttempt'))throw defer('Đang đồng bộ trạng thái gửi; sẽ tự kiểm tra lại');
   let result;try{result=await gatewayRequest({action:'senderState'});}catch(error){throw defer('Chưa kiểm tra được quyền tiếp tục gửi: '+error.message);}
   if(result.state?.protocol!==1)throw defer('Máy chủ chưa cập nhật cơ chế điều hành gửi tin');
-  if(result.state.state!=='running')throw defer(result.state.reason||'Luồng gửi đang nghỉ hoặc tạm dừng');
+  if(result.state.state!=='running'){
+    const error=defer(result.state.reason||'Luồng gửi đang nghỉ hoặc tạm dừng');
+    const resumeAt=Date.parse(result.state.resume_at);
+    error.senderRetryMs=Number.isFinite(resumeAt) ? Math.max(500,resumeAt-Date.now()) : IDLE_CHECK_MS;
+    throw error;
+  }
 }
 
 async function syncGatewayOutbox() {
@@ -222,7 +225,6 @@ async function syncGatewayOutbox() {
     const yieldUnifiedTurn=unifiedTuitionStreak>=5;
     const tuition = !yieldUnifiedTurn ? await gatewayRequest({action:'claimTuitionNoticeV3',args:{p_allowed:noticeSchedule.allowed,p_slot:noticeSchedule.due?.slot||0}}) : {data:null};
     if(tuition.data) {
-      workDrainUntil = Date.now() + IDLE_CHECK_MS;
       unifiedTuitionStreak++;
       await sendNotification(tuition.data,{api:zaloApi,store:localStore,
         rpc:async(action,args)=>(await gatewayRequest({action,args})).data,
@@ -231,10 +233,11 @@ async function syncGatewayOutbox() {
       return;
     }
     unifiedTuitionStreak=0;
-    const { job } = await gatewayRequest({ action: 'claimDispatch', pacing: dispatchPacing(),
-      automaticSchedule: automaticTuitionScheduler.schedule(), learningCommands: true });
+    const { job, retryAfterMs } = await gatewayRequest({ action: 'claimDispatch', pacing: dispatchPacing(),
+      automaticSchedule: automaticTuitionScheduler.schedule(), learningCommands: true, pollHints: true });
     if (!job) {
-      nextDispatchPollAt = Date.now() + nextDispatchDelay({yieldUnifiedTurn});
+      nextDispatchPollAt = Date.now() + nextDispatchDelay({yieldUnifiedTurn, sharedRetryMs:retryAfterMs,
+        tuitionRetryMs:tuition.retryAfterMs, subscribed:workWakeup.status==='SUBSCRIBED'});
       return;
     }
     nextDispatchPollAt = Date.now() + 500;
@@ -288,7 +291,9 @@ async function syncGatewayOutbox() {
     }
     await acknowledgeDispatch(acknowledgement);
   } catch (error) {
-    nextDispatchPollAt = Date.now() + nextDispatchDelay();
+    nextDispatchPollAt = Date.now() + nextDispatchDelay({
+      sharedRetryMs:error.senderRetryMs, subscribed:workWakeup.status==='SUBSCRIBED'
+    });
     if(!error.deferred)console.warn('[ZaloBot] Không đồng bộ được hàng đợi:', error?.message || error);
   } finally {
     gatewayBusy = false;
@@ -1657,6 +1662,7 @@ app.listen(PORT, HOST, () => {
     if (shuttingDown) return;
     applyWorkWakeups();
     workWakeup.connect().catch(console.error);
+    if (listenerConnected && Date.now()>=gatewayCooldown.until) workWakeup.acknowledge().catch(console.error);
     await syncGatewayOutbox();
     if (shuttingDown) return;
     await syncParentTuition();

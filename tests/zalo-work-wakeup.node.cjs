@@ -20,6 +20,25 @@ test('failed bootstrap and global quota errors do not hammer the Edge Function',
  const gate=new GatewayCooldown(()=>now);gate.reject(402);assert.throws(()=>gate.check(),e=>e.status===402);now+=IDLE_CHECK_MS;assert.doesNotThrow(()=>gate.check());
  gate.reject(500);assert.doesNotThrow(()=>gate.check());
 });
+test('a lost acknowledgment retries the same signal, and a newer generation wakes work',async()=>{
+ const first='10000000-0000-0000-0000-000000000001';
+ const second='10000000-0000-0000-0000-000000000002';
+ let now=0;
+ const calls=[], wakes=[];
+ const worker=new WorkWakeup({clock:()=>now,wake:kind=>wakes.push(kind),request:async payload=>{
+  calls.push(payload.ids);
+  if(calls.length===1) throw Error('connection lost');
+  return {ok:true,pending:calls.length===2?[{kind:'dispatch',signalId:second}]:[]};
+ }});
+ worker.receive({kind:'dispatch',signalId:first});
+ await assert.rejects(worker.acknowledge(),/connection lost/);
+ await worker.acknowledge();
+ now=10000;await worker.acknowledge();
+ now=20000;await worker.acknowledge();
+ assert.deepEqual(calls,[[first],[first],[second]]);
+ assert.deepEqual(wakes,['dispatch','dispatch']);
+ assert.equal(worker.pendingAcks.size,0);
+});
 test('local storage stays quiet for an hour when idle, wakeups resume immediately and active reads drain promptly',async()=>{
  let now=0,calls=0;const worker=new LocalStorageWorker({clock:()=>now,store:{id:'id',receipts:()=>[],confirmReceipts:()=>{},saveArchive:()=>{},readArchive:()=>[]},
  request:async()=>{calls++;return {data:{exports:[],reads:calls===2?[{id:'j',token:'t',keys:[]}]:[]}};}});
@@ -79,7 +98,38 @@ test('database broadcasts no personal data, skips claim acknowledgements, preser
  assert.equal((await hint(false)).retryAfterMs,IDLE_CHECK_MS,'two failed attempts stop until an explicit retry');
  await db.exec("UPDATE tuition_notice_jobs SET status='queued',source='automatic'");
  assert.equal((await hint(false)).retryAfterMs,IDLE_CHECK_MS,'quiet-hour automatic jobs must not cause rapid polling');
+ await db.exec(`
+ CREATE SCHEMA cron;
+ CREATE FUNCTION cron.schedule(text,text,text) RETURNS bigint LANGUAGE sql AS $$SELECT 1::bigint$$;
+ CREATE TABLE zalo_sender_runtime(state text,resume_at timestamptz);
+ CREATE TABLE zalo_tuition_receipts(status text);
+ CREATE TABLE zalo_tuition_deliveries(status text);
+ CREATE TABLE automatic_tuition_reminders(status text);
+ CREATE TABLE zalo_delivery_retry_jobs(state text,retry_at timestamptz);
+ CREATE OR REPLACE FUNCTION realtime.send(jsonb,text,text,boolean) RETURNS void LANGUAGE sql AS $$INSERT INTO public.broadcasts VALUES($1,$2,$3,$4)$$;
+ `);
+ await db.exec(fs.readFileSync('SQL acknowledged Zalo wakeups.sql','utf8'));
+ const signal=async()=> (await db.query("SELECT signal_id FROM zalo_pending_wakeups WHERE kind='dispatch'")).rows[0]?.signal_id;
+ const sent=async()=> (await db.query("SELECT count(*)::int n FROM broadcasts WHERE payload ? 'signalId'")).rows[0].n;
+ await db.exec("INSERT INTO zalo_outbox VALUES(3,'pending','private',null,now())");
+ const first=await signal();assert.equal(await sent(),1);
+ await db.exec("INSERT INTO zalo_outbox VALUES(4,'pending','private',null,now())");
+ const latest=await signal();assert.notEqual(first,latest);assert.equal(await sent(),1);
+ const ack=async id=>(await db.query('SELECT acknowledge_zalo_wakeups(ARRAY[$1::uuid]) pending',[id])).rows[0].pending;
+ assert.deepEqual(await ack(first),[{kind:'dispatch',signalId:latest}]);
+ await db.exec('SELECT retry_zalo_wakeups()');assert.equal(await sent(),1);
+ await db.exec("UPDATE zalo_pending_wakeups SET retry_at=now()-interval '1 second'; SELECT retry_zalo_wakeups()");
+ assert.equal(await sent(),2);assert.equal(await signal(),latest);
+ assert.deepEqual(await ack(latest),[]);
+ await db.exec('SELECT retry_zalo_wakeups()');assert.equal(await sent(),2);
+ const dispatchHint=async()=> (await db.query('SELECT zalo_dispatch_poll_hint(false) ms')).rows[0].ms;
+ assert.equal(await dispatchHint(),10000);
+ await db.exec("UPDATE zalo_outbox SET status='sent'");
+ assert.equal(await dispatchHint(),IDLE_CHECK_MS);
+ await db.exec("INSERT INTO zalo_delivery_retry_jobs VALUES ('waiting',now()+interval '5 minutes')");
+ assert.ok(await dispatchHint()>290000 && await dispatchHint()<=300000);
  await db.exec('SET ROLE anon');await assert.rejects(db.query('SELECT * FROM zalo_work_wakeup_config'),/permission denied/);
+ await assert.rejects(db.query('SELECT acknowledge_zalo_wakeups(ARRAY[]::uuid[])'),/permission denied/);
  await assert.rejects(db.query("SELECT configure_zalo_work_wakeup('zalo-work:'||repeat('b',64))"),/permission denied/);
  }finally{await db.close();}
 });
@@ -90,7 +140,9 @@ test('production dispatcher waits an hour only when empty, continues delayed/fai
  READ_ONLY:false,gatewayBusy:false,zaloApi:{},listenerConnected:true,GATEWAY_URL:'yes',GATEWAY_TOKEN:'yes',campaignStatus:'idle',gatewayCooldown:{until:0},pendingIncoming:new Map(),workDrainUntil:0,
  nextDispatchPollAt:0,nextAutomaticTuitionTickAt:Infinity,unifiedTuitionStreak:0,
  automaticTuitionScheduler:{schedule:()=>({allowed:false}),tick:async()=>({})},dispatchPacing:()=>({}),
- gatewayRequest:async body=>{calls.push(body.action);return body.action==='claimTuitionNoticeV3'?{data:null,retryAfterMs:retry}:{job:null};}});
+ nextDispatchDelay:require('../services/zalo-bot/dispatch-polling').nextDispatchDelay,
+ workWakeup:{status:'SUBSCRIBED'}, checkSenderPermit:async()=>{},
+ gatewayRequest:async body=>{calls.push(body.action);return body.action==='claimTuitionNoticeV3'?{data:null,retryAfterMs:retry}:{job:null,retryAfterMs:IDLE_CHECK_MS};}});
  vm.runInContext(take('async function syncGatewayOutbox()', 'async function sendQueuedAutomaticTuition('),context);
  await context.syncGatewayOutbox();assert.equal(context.nextDispatchPollAt,now+IDLE_CHECK_MS);
  now+=10000;await context.syncGatewayOutbox();assert.equal(calls.length,2);
@@ -108,5 +160,6 @@ test('gateway bootstrap authenticates, never returns service credentials and pre
  assert.equal((await handler(req('workWakeupConfig','wrong'))).status,401);assert.equal(requests.length,0);
  const response=await handler(req('workWakeupConfig'));const config=await response.json();assert.equal(config.anonKey,'public-anon');assert.match(config.topic,/^zalo-work:[a-f0-9]{64}$/);
  assert.ok(!JSON.stringify(config).includes('private-service'));assert.deepEqual(requests[0].body,{p_topic:config.topic});
- const claimed=await handler(req('claimTuitionNotice',undefined,{p_allowed:false,p_slot:0}));assert.deepEqual(await claimed.json(),{data:null,retryAfterMs:10000});
+ const claimed=await handler(req('claimTuitionNoticeV3',undefined,{p_allowed:false,p_slot:0}));assert.equal(claimed.status,200);
+ assert.match(requests.at(-1).url,/claim_tuition_notification_protocol_v3$/);
 });
