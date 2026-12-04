@@ -75,7 +75,8 @@ while ($true) {
       $null = Invoke-PrintRpc $result
       $result = $null
     }
-    $job = Invoke-PrintRpc @{ p_action = 'claim' } | Select-Object -First 1
+    $claimed = Invoke-PrintRpc @{ p_action = 'claim' }
+    $job = if ($claimed) { $claimed[0] }
     if (!$job) { Start-Sleep -Seconds 5; continue }
     $id = [guid]$job.id
     $path = Join-Path $stateDir "$id.pdf"
