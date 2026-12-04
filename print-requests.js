@@ -7,6 +7,7 @@
   const files = client.storage.from('mindup-print-pdfs');
   const states = {
     draft: 'Chưa gửi', pending: 'Chờ duyệt', approved: 'Đã duyệt',
+    queued: 'Đang chờ laptop', printing: 'Laptop đang xử lý', review: 'Cần kiểm tra máy in',
     submitted: 'Đã gửi lệnh in', cancelled: 'Đã hủy'
   };
   let user;
@@ -18,6 +19,13 @@
   }
 
   async function advance(id, action) {
+    if (action === 'approve' || action === 'cancel_queued') {
+      const rows = read(await client.rpc('manage_automatic_print', {
+        p_id: id, p_action: action === 'approve' ? 'approve' : 'cancel'
+      }));
+      if (!rows.length) throw new Error('Yêu cầu đã đổi trạng thái. Hãy làm mới danh sách.');
+      return;
+    }
     read(await client.rpc('advance_print_request', { p_id: id, p_action: action }));
   }
 
@@ -73,7 +81,7 @@
       details.textContent = [
         states[job.status], new Date(job.created_at).toLocaleString('vi-VN'),
         job.copies + ' bản', job.pages ? 'Trang ' + job.pages : 'Tất cả các trang',
-        job.duplex ? 'Hai mặt' : 'Một mặt', job.note
+        job.duplex ? 'Hai mặt' : 'Một mặt', job.note, job.print_detail
       ].filter(Boolean).join(' · ');
       const actions = document.createElement('div');
       actions.className = 'actions';
@@ -85,6 +93,9 @@
       if (job.status === 'pending') {
         if (admin) addButton(actions, 'Duyệt in', () => change('approve'));
         addButton(actions, 'Hủy', () => change('cancel'));
+      }
+      if (admin && job.status === 'queued') {
+        addButton(actions, 'Hủy lệnh đang chờ', () => change('cancel_queued'));
       }
       if (admin && job.status === 'approved' && job.approved_by === user.id) {
         const instructions = document.createElement('p');
