@@ -8,6 +8,9 @@ $ErrorActionPreference = 'Stop'
 $stateDir = Join-Path $env:LOCALAPPDATA 'MindUp\PrintWorker'
 $null = New-Item -ItemType Directory -Force $stateDir
 $credentialFile = Join-Path $stateDir 'session.xml'
+$archive = Join-Path $stateDir 'Documents'
+$null = New-Item -ItemType Directory -Force $archive
+$office = Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.com'
 $clientCode = Get-Content -Raw (Join-Path $PSScriptRoot '../../supabaseClient.js')
 $project = [regex]::Match($clientCode, 'SUPABASE_URL = "([^"]+)"').Groups[1].Value
 $apiKey = [regex]::Match($clientCode, 'SUPABASE_KEY = "([^"]+)"').Groups[1].Value
@@ -59,7 +62,7 @@ if ($Configure) {
 }
 
 if ($Check) {
-  [pscustomobject]@{ Printer = $Printer; PdfEngine = $sumatra; Configured = (Test-Path $credentialFile) }
+  [pscustomobject]@{ Printer = $Printer; PdfEngine = $sumatra; WordConverter = (Test-Path $office); Configured = (Test-Path $credentialFile); Archive = $archive }
   return
 }
 
@@ -79,15 +82,74 @@ while ($true) {
     $job = if ($claimed) { $claimed[0] }
     if (!$job) { Start-Sleep -Seconds 5; continue }
     $id = [guid]$job.id
-    $path = Join-Path $stateDir "$id.pdf"
+    $legacyPath = Join-Path $stateDir "$id.pdf"
+    $path = $legacyPath
     $result = @{ p_id = "$id"; p_action = 'review' }
     try {
       $null = Get-Printer -Name $Printer
       if ($job.copies -notin 1..100 -or ($job.pages -and $job.pages -notmatch '^ *[1-9][0-9]*( *- *[1-9][0-9]*)?( *, *[1-9][0-9]*( *- *[1-9][0-9]*)?)* *$')) {
         throw 'Invalid print settings.'
       }
-      Invoke-WebRequest -UseBasicParsing -Uri "$project/storage/v1/object/authenticated/mindup-print-pdfs/$id.pdf" `
-        -Headers $headers -OutFile $path -TimeoutSec 60
+      if ($job.document_format -in @('pdf','doc','docx')) {
+        $format = $job.document_format
+        $name = "$id.$format"
+        $original = Join-Path $archive $name
+        $partial = "$original.partial"
+        try {
+          Invoke-WebRequest -UseBasicParsing -Uri "$project/storage/v1/object/authenticated/mindup-print-transit/$name" `
+            -Headers $headers -OutFile $partial -TimeoutSec 120
+          if ((Get-Item -LiteralPath $partial).Length -ne $job.document_bytes) {
+            throw 'Downloaded file size does not match.'
+          }
+          $stream = [IO.File]::Open($partial, 'Open', 'ReadWrite', 'None')
+          try {
+            $header = New-Object byte[] 8
+            $count = $stream.Read($header, 0, $header.Length)
+            $hex = [BitConverter]::ToString($header, 0, $count)
+            $signature = @{ pdf = '25-50-44-46-2D'; doc = 'D0-CF-11-E0-A1-B1-1A-E1'; docx = '50-4B-03-04' }[$format]
+            if (!$hex.StartsWith($signature)) { throw 'File header does not match the declared format.' }
+            $stream.Flush($true)
+          } finally { $stream.Dispose() }
+          Move-Item -LiteralPath $partial -Destination $original
+        } finally {
+          Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue
+        }
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          try {
+            $removed = Invoke-RestMethod -Method Delete -Uri "$project/storage/v1/object/mindup-print-transit" `
+              -Headers $headers -ContentType 'application/json' `
+              -Body (ConvertTo-Json -Compress @{ prefixes = @($name) }) -TimeoutSec 30
+            if (!($removed | Where-Object { $_.name -eq $name })) {
+              throw 'Cloud copy deletion was not confirmed.'
+            }
+            break
+          } catch {
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds 2
+          }
+        }
+        $path = $original
+        if ($format -ne 'pdf') {
+          if (!(Test-Path -LiteralPath $office)) { throw 'LibreOffice is missing.' }
+          $profileDir = Join-Path $stateDir 'LibreOfficeProfile'
+          $profileUser = Join-Path $profileDir 'user'
+          $null = New-Item -ItemType Directory -Force $profileUser
+          $macroSettings = '<?xml version="1.0" encoding="UTF-8"?><oor:items xmlns:oor="http://openoffice.org/2001/registry"><item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item></oor:items>'
+          Set-Content -LiteralPath (Join-Path $profileUser 'registrymodifications.xcu') -Value $macroSettings -Encoding UTF8
+          $profile = ([Uri]$profileDir).AbsoluteUri
+          $conversion = '"-env:UserInstallation=' + $profile + '" --headless --convert-to pdf:writer_pdf_Export --outdir "' + $archive + '" "' + $original + '"'
+          $converter = Start-Process -FilePath $office -ArgumentList $conversion -WindowStyle Hidden -PassThru
+          if (!$converter.WaitForExit(120000)) {
+            $converter.Kill()
+            throw 'Word conversion timed out.'
+          }
+          $path = Join-Path $archive "$id.pdf"
+          if ($converter.ExitCode -ne 0 -or !(Test-Path -LiteralPath $path)) { throw 'Word conversion failed.' }
+        }
+      } else {
+        Invoke-WebRequest -UseBasicParsing -Uri "$project/storage/v1/object/authenticated/mindup-print-pdfs/$id.pdf" `
+          -Headers $headers -OutFile $path -TimeoutSec 60
+      }
       $sides = if ($job.duplex) { 'duplexlong' } else { 'simplex' }
       $settings = @('paper=A4', 'fit', 'monochrome', 'collate', $sides, "$($job.copies)x")
       if ($job.pages) { $settings += ($job.pages -replace ' ', '') }
@@ -102,7 +164,7 @@ while ($true) {
     } catch {
       Write-Warning $_.Exception.Message
     } finally {
-      Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+      Remove-Item -LiteralPath $legacyPath -ErrorAction SilentlyContinue
     }
   } catch {
     Write-Warning $_.Exception.Message

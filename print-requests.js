@@ -5,6 +5,12 @@
   const jobs = document.querySelector('#jobs');
   const refresh = document.querySelector('#refresh');
   const files = client.storage.from('mindup-print-pdfs');
+  const transit = client.storage.from('mindup-print-transit');
+  const formats = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  };
   const states = {
     draft: 'Chưa gửi', pending: 'Chờ duyệt', approved: 'Đã duyệt theo luồng in thủ công',
     queued: 'Đang chờ laptop', printing: 'Laptop đang xử lý', review: 'Cần kiểm tra máy in',
@@ -93,12 +99,11 @@
         await advance(job.id, action);
         await load();
       };
-      if (job.status !== 'cancelled') addButton(actions, 'Xem PDF', () => preview(job));
+      if (!job.document_format && job.status !== 'cancelled') addButton(actions, 'Xem PDF', () => preview(job));
       if (job.status === 'pending') {
-        if (admin) addButton(actions, 'Duyệt in', () => change('approve'));
         addButton(actions, 'Hủy', () => change('cancel'));
       }
-      if (admin && job.status === 'queued') {
+      if (admin && job.status === 'queued' && !job.document_format) {
         addButton(actions, 'Hủy lệnh đang chờ', () => change('cancel_queued'));
       }
       if (admin && job.status === 'approved' && job.approved_by === user.id) {
@@ -123,10 +128,14 @@
     event.preventDefault();
     void run(event.submitter, async () => {
       const fields = new FormData(form);
-      const pdf = fields.get('pdf');
-      const header = await pdf.slice(0, 5).text();
-      if (pdf.size > 20 * 1024 * 1024 || header !== '%PDF-') {
-        throw new Error('Hãy chọn PDF hợp lệ, dung lượng tối đa 20 MB.');
+      const file = fields.get('document');
+      const format = file.name.split('.').pop().toLowerCase();
+      const signatures = { pdf: '255044462d', doc: 'd0cf11e0a1b11ae1', docx: '504b0304' };
+      const header = Array.from(new Uint8Array(await file.slice(0, 8).arrayBuffer()),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      if (!Object.hasOwn(formats, format) || file.size > 20 * 1024 * 1024 ||
+          !header.startsWith(signatures[format])) {
+        throw new Error('Hãy chọn PDF, DOC hoặc DOCX hợp lệ, dung lượng tối đa 20 MB.');
       }
       const pages = fields.get('pages').trim();
       if (pages && !pages.split(',').every(part => {
@@ -134,18 +143,23 @@
         return match && (!match[2] || Number(match[2]) >= Number(match[1]));
       })) throw new Error('Nhập phạm vi trang theo mẫu 1-3, 5.');
       const job = read(await client.from('print_requests').insert({
-        filename: pdf.name, copies: Number(fields.get('copies')), pages,
-        duplex: fields.get('sides') === 'two', note: fields.get('note').trim()
+        filename: file.name, copies: Number(fields.get('copies')), pages,
+        duplex: fields.get('sides') === 'two', document_format: format, document_bytes: file.size
       }).select('id').single());
       try {
-        read(await files.upload(job.id + '.pdf', pdf, { contentType: 'application/pdf' }));
-        await advance(job.id, 'send');
+        read(await transit.upload(job.id + '.' + format, file, { contentType: formats[format] }));
+        read(await client.rpc('submit_direct_print', { p_id: job.id }));
       } catch (error) {
-        await advance(job.id, 'cancel').catch(() => {});
-        throw error;
+        const current = await client.from('print_requests').select('status').eq('id', job.id).single();
+        if (current.error) throw new Error('Chưa xác minh được kết quả gửi. Hãy làm mới danh sách trước khi gửi lại.');
+        if (current.data.status === 'draft') {
+          const cleanup = await transit.remove([job.id + '.' + format]);
+          if (!cleanup.error) await advance(job.id, 'cancel').catch(() => {});
+          throw error;
+        }
       }
       form.reset();
-      message.textContent = 'Đã gửi yêu cầu, đang chờ duyệt.';
+      message.textContent = 'Đã gửi lệnh in tới hàng đợi laptop.';
       await load();
     });
   };

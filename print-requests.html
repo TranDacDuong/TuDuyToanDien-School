@@ -16,17 +16,16 @@
 <h1>Yêu cầu in</h1>
 <p id="message" role="status"></p>
 <form id="request" hidden style="display:none">
-  <label>Tài liệu PDF (tối đa 20 MB)<input name="pdf" type="file" accept=".pdf,application/pdf" required></label>
+  <label>Tài liệu PDF hoặc Word (tối đa 20 MB)<input name="document" type="file" accept=".pdf,.doc,.docx" required></label>
   <label>Số bản<input name="copies" type="number" min="1" max="100" value="1" required></label>
   <label>Trang cần in<input name="pages" placeholder="Để trống để in tất cả, hoặc nhập 1-3, 5" maxlength="150" pattern="[0-9, \-]+"></label>
-  <label>Mặt in<select name="sides"><option value="one">Một mặt</option><option value="two">Hai mặt</option></select></label>
-  <label>Ghi chú (khổ giấy, màu...)<input name="note" maxlength="500"></label>
-  <button>Gửi yêu cầu</button>
+  <label>Mặt in<select name="sides"><option value="two">Hai mặt</option><option value="one">Một mặt</option></select></label>
+  <button>Gửi in</button>
 </form>
 <h2>Danh sách yêu cầu</h2>
 <button id="refresh" type="button">Làm mới</button>
 <div id="jobs"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabaseClient.js"></script>
-<script src="print-requests.js?v=automatic-print-2"></script>
+<script src="print-requests.js?v=direct-documents-1"></script>
 </html>
