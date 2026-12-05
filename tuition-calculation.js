@@ -285,9 +285,8 @@
         occurrenceKeys.add(key);
       });
       activeOccurrences.sort((a, b) => a.date.localeCompare(b.date) || Number(a.schedule_id || 0) - Number(b.schedule_id || 0));
-      const scheduledSessions = activeOccurrences.filter(item =>
-        !item.from_attendance_only && item.date >= joined
-      ).length;
+      const isPlanned = item => !item.from_attendance_only && enrolledOn(item.date);
+      const scheduledSessions = activeOccurrences.filter(isPlanned).length;
       const totalSessions = activeOccurrences.length;
 
       const daysMap = {1:"T2",2:"T3",3:"T4",4:"T5",5:"T6",6:"T7",7:"CN"};
@@ -363,19 +362,22 @@
         detail.status === "present" || detail.status === "makeup"
       )?.date || null;
       const scheduled = billingMode === "scheduled";
+      const hasScheduledPresence = activeOccurrences.some((item, index) =>
+        isPlanned(item) && attendanceDetails[index].status === "present");
+      const chargeableScheduledSessions = hasScheduledPresence ? scheduledSessions : 0;
       const trialOnly = !scheduled && trialCount > 0 && !firstRegularOn;
       const { billableSessions, feePerSession, amount: baseAmount, noteCalc: baseNote } = calcTuition({
         tuition_type: cls.tuition_type,
         tuition_fee: cls.tuition_fee,
         makeup_fee: cls.makeup_fee,
-        present: scheduled ? scheduledSessions : present,
+        present: scheduled ? chargeableScheduledSessions : present,
         absent: scheduled ? 0 : absent,
         makeup: scheduled ? 0 : makeup,
-        totalSessions: scheduled ? scheduledSessions : Math.max(0, totalSessions - trialCount),
+        totalSessions: scheduled ? chargeableScheduledSessions : Math.max(0, totalSessions - trialCount),
       });
 
-      const finalAmount = trialOnly ? 0 : (scheduled && !scheduledSessions ? 0 : baseAmount) + suppTotalFee;
-      let noteCalc = scheduled ? "Theo lịch học trong tháng" : trialOnly ? "Học thử miễn phí" : baseNote;
+      const finalAmount = trialOnly ? 0 : (scheduled && !chargeableScheduledSessions ? 0 : baseAmount) + suppTotalFee;
+      let noteCalc = scheduled ? (hasScheduledPresence ? "Theo lịch học trong tháng" : "Không có buổi Có") : trialOnly ? "Học thử miễn phí" : baseNote;
       if (!trialOnly && suppTotalFee > 0) {
         noteCalc = (noteCalc ? `${noteCalc} • ` : "") + `Dạy bổ sung (${suppCount} buổi): +${fmt(suppTotalFee)}đ`;
       }

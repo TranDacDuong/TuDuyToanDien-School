@@ -30,13 +30,18 @@ function fixture() {
     statement_context: context, billing_context: context };
 }
 
-test('planned charge depends on timetable and membership, not any attendance status', () => {
+test('one default present session preserves all planned sessions; no present sessions removes the charge', () => {
   const payload = fixture();
   const input = { ...payload.billing_context, ym: payload.month, billingMode: 'scheduled', payments: {} };
   const [row] = Calculation.buildRowsForMonth(input);
   assert.equal(row.scheduledSessions, 5);
   assert.equal(row.amount, 500000);
   assert.equal(Calculation.buildRowsForMonth({ ...input, attData: [] })[0].amount, row.amount);
+  const allAbsent = ['03','10','17','24','31'].map(day => ({
+    student_id:'student',class_id:'class',date:`2026-10-${day}`,schedule_id:1,status:'absent'
+  }));
+  assert.equal(Calculation.buildRowsForMonth({ ...input, attData: allAbsent })[0].amount, 0);
+  assert.equal(Calculation.buildRowsForMonth({ ...input, attData: allAbsent.slice(0,4) })[0].amount, 500000);
   assert.equal(Calculation.buildRowsForMonth({ ...input, billingMode: 'actual' })[0].amount, 400000);
 });
 
@@ -93,7 +98,7 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
     CREATE TABLE class_schedules(id int,class_id uuid,weekday int,session_no int,effective_from date);
     CREATE TABLE class_student_schedules(student_id uuid,class_id uuid,schedule_id int,effective_from date);
     CREATE TABLE parent_students(student_id uuid,parent_id uuid,revoked_at timestamptz);
-    CREATE TABLE attendance(student_id uuid,class_id uuid,date date,status text);
+    CREATE TABLE attendance(student_id uuid,class_id uuid,date date,status text,schedule_id int);
     CREATE TABLE supplementary_sessions(id uuid,parent_class_id uuid,status text,session_date date,fee_per_student numeric);
     CREATE TABLE supplementary_session_students(student_id uuid,session_id uuid,tuition_fee numeric);
     CREATE TABLE tuition_payments(student_id uuid,month date,amount_due numeric,amount_paid numeric,
@@ -109,14 +114,17 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   const calculation = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION public.scheduled_tuition_components'),
     migration.indexOf('CREATE OR REPLACE FUNCTION public.tuition_notice_context'));
   await db.exec(calculation);
+  await db.exec(await fs.readFile('SQL scheduled tuition presence gate.sql', 'utf8'));
   await db.exec("SET timezone='Asia/Ho_Chi_Minh'" );
   const student = '00000000-0000-0000-0000-000000000001';
   const cls = '00000000-0000-0000-0000-000000000002';
   await db.query("INSERT INTO classes VALUES($1,false,'per_session',100000)", [cls]);
   await db.query("INSERT INTO class_schedules VALUES(1,$1,6,1,'2020-01-01')", [cls]);
   await db.query("INSERT INTO class_students(student_id,class_id,joined_at) VALUES($1,$2,'2026-10-01')", [student, cls]);
-  await db.query("INSERT INTO attendance VALUES($1,$2,'2026-10-03','absent'),($1,$2,'2026-10-10','trial'),($1,$2,'2026-10-12','makeup')", [student, cls]);
+  await db.query("INSERT INTO attendance VALUES($1,$2,'2026-10-03','absent',1),($1,$2,'2026-10-10','trial',1),($1,$2,'2026-10-12','makeup',null)", [student, cls]);
   assert.equal((await db.query("SELECT scheduled_tuition_components($1,'2026-10-01') c", [student])).rows[0].c[0].amount, 500000);
+  await db.query("INSERT INTO attendance SELECT $1,$2,date,'absent',1 FROM unnest(ARRAY['2026-10-17','2026-10-24','2026-10-31']::date[]) date", [student, cls]);
+  assert.equal((await db.query("SELECT scheduled_tuition_components($1,'2026-10-01') c", [student])).rows[0].c[0].amount, 0);
   await db.query("UPDATE class_students SET joined_at=date_trunc('month',now()) WHERE student_id=$1", [student]);
   await db.query(`INSERT INTO tuition_payments(student_id,month,amount_due,amount_paid,note)
     VALUES($1,date_trunc('month',now()),1,123456,'manual credit')`, [student]);
@@ -124,6 +132,7 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   if (new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit'}).format(new Date()) < '2026-12') {
     assert.equal((await db.query("SELECT amount_due FROM tuition_payments")).rows[0].amount_due, '1');
     await db.exec(calculation.replace("date '2026-12-01'", "date '2000-01-01'"));
+    await db.exec(await fs.readFile('SQL scheduled tuition presence gate.sql', 'utf8'));
     await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");
   }
   const payment = (await db.query("SELECT * FROM tuition_payments")).rows[0];
@@ -133,6 +142,9 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   await db.exec("UPDATE tuition_payments SET locked_at=now(),amount_due=42");
   await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");
   assert.equal((await db.query("SELECT amount_due FROM tuition_payments")).rows[0].amount_due, '42');
+  await db.exec("UPDATE tuition_payments SET locked_at=NULL,amount_paid=0,amount_due=960000; UPDATE class_students SET left_at=date_trunc('month',now())-interval '1 day'");
+  await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");
+  assert.equal((await db.query("SELECT amount_due FROM tuition_payments")).rows[0].amount_due, '0');
 });
 
 test('monthly report queue is idempotent, link scoped, and uses existing two-sweep dispatch protocol', async t => {
