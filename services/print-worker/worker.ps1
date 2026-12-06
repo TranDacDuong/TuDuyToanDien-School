@@ -151,11 +151,12 @@ while ($true) {
           -Headers $headers -OutFile $path -TimeoutSec 60
       }
       $sides = if ($job.duplex) { 'duplexlong' } else { 'simplex' }
-      $settings = @('paper=A4', 'fit', 'monochrome', 'collate', $sides, "$($job.copies)x")
+      # Let the Canon LAN queue choose its configured paper and tray, as in manual printing.
+      $settings = @('fit', 'monochrome', $sides, "$($job.copies)x")
       if ($job.pages) { $settings += ($job.pages -replace ' ', '') }
       $arguments = '-silent -print-to "' + $Printer + '" -print-settings "' + ($settings -join ',') + '" "' + $path + '"'
       $process = Start-Process -FilePath $sumatra -ArgumentList $arguments -WindowStyle Hidden -PassThru
-      if (!$process.WaitForExit(120000)) {
+      if (!$process.WaitForExit(600000)) {
         $process.Kill()
         throw 'PDF print command timed out.'
       }
