@@ -9,6 +9,21 @@ const {LocalStorageWorker}=require('../services/zalo-bot/local-storage-worker');
 const {PGlite}=createRequire(path.resolve('services/zalo-bot/package.json'))('@electric-sql/pglite');
 function local(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mindup-local-'));return path.join(dir,'local.sqlite');}
 
+test('queue and status reads use partial indexes over unacknowledged records', t => {
+ const file=local(),store=new LocalDatabase(file,'project');
+ t.after(()=>{store.close();fs.rmSync(path.dirname(file),{recursive:true,force:true});});
+ const explain=sql=>store.db.prepare('EXPLAIN QUERY PLAN '+sql).all().map(row=>row.detail).join(' ');
+ assert.match(explain('SELECT payload FROM events WHERE acknowledged=0 ORDER BY recorded_at LIMIT 100'),/events_pending_by_date/);
+ assert.match(explain('SELECT key,hash,content FROM archive WHERE acknowledged=0 LIMIT 100'),/archive_pending_by_key/);
+ assert.match(explain('SELECT count(*) FROM archive WHERE acknowledged=0'),/archive_pending_by_key/);
+ const row={key:'m:receipt',content:'example',hash:digest('example')};
+ store.saveArchive([row]);
+ assert.equal(store.status().pendingReceipts,1);
+ store.confirmReceipts([{key:row.key,hash:row.hash}]);
+ assert.equal(store.status().pendingReceipts,0);
+ assert.equal(store.readArchive([row.key])[0].content,row.content);
+});
+
 test('explicit retries reuse verified prior receipts but can resend an unconfirmed part',async t=>{
  const file=local(),db=new LocalDatabase(file,'project');
  t.after(()=>{db.close();fs.rmSync(path.dirname(file),{recursive:true,force:true});});

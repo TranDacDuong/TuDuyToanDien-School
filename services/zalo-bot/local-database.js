@@ -19,6 +19,8 @@ class LocalDatabase {
     if (this.db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') { this.db.close(); throw new Error('Local Zalo database failed integrity check'); }
     const savedProject = this.db.prepare("SELECT value FROM settings WHERE key='project'").get()?.value;
     if (savedProject && savedProject !== project) { this.db.close(); throw new Error('Local Zalo database belongs to another project'); }
+    this.db.exec(`CREATE INDEX IF NOT EXISTS events_pending_by_date ON events(recorded_at) WHERE acknowledged=0;
+      CREATE INDEX IF NOT EXISTS archive_pending_by_key ON archive(key) WHERE acknowledged=0;`);
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES('project',?)").run(project);
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES('storage_id',?)").run(randomUUID());
     this.id = this.db.prepare("SELECT value FROM settings WHERE key='storage_id'").get().value;
