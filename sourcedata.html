@@ -493,8 +493,27 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
   <button class="tab" data-permission="system.evaluation_templates.view" data-testid="system-tab-evaluation-templates" onclick="switchTab('evaluationTemplates',this)">📝 Mẫu nhận xét</button>
   <button class="tab" data-permission="system.message_templates.view" data-testid="system-tab-msg-templates" onclick="switchTab('msgTemplates',this)">💬 Tin nhắn tự động</button>
   <button class="tab" data-permission="system.logs.view" data-testid="system-tab-logs" onclick="switchTab('adminLogs',this)">📋 Nhật ký vận hành</button>
+  <button class="tab" data-permission="system.logs.view" onclick="switchTab('operationalErrors',this)">Lỗi hệ thống</button>
   <button class="tab" data-permission="system.permissions.view" data-testid="system-tab-permissions" onclick="switchTab('permissions',this)">🔐 Phân quyền</button>
   <button class="tab" data-permission="system.appearance.view" data-testid="system-tab-appearance" onclick="switchTab('appearance',this)">🎨 Giao diện</button>
+</div>
+
+<div id="operationalErrors" class="panel">
+  <div class="table-card" style="padding:16px">
+    <h3>Lỗi hệ thống</h3>
+    <label for="operationalSource">Nguồn lỗi</label>
+    <select id="operationalSource">
+      <option value="">Tất cả nguồn</option>
+      <option value="command">Lệnh học phí Zalo</option>
+      <option value="zalo">Lượt gửi Zalo</option>
+      <option value="print">Máy in</option>
+    </select>
+    <button type="button" class="btn btn-outline btn-sm" id="operationalReload">Tải lại</button>
+    <p id="operationalStatus" role="status"></p>
+    <ul id="operationalList" style="padding-left:1.3rem;overflow-wrap:anywhere"></ul>
+    <button type="button" class="btn btn-outline btn-sm" id="operationalPrev" disabled>Trang trước</button>
+    <button type="button" class="btn btn-outline btn-sm" id="operationalNext" disabled>Trang sau</button>
+  </div>
 </div>
 
 <!-- ═══════ PHÒNG HỌC ═══════ -->
@@ -1174,6 +1193,7 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 <div class="toast" id="toast"></div>
 
 <script src="./evaluation_templates_admin.js?v=20260622-session-evaluation3"></script>
+<script src="system-operational-errors.js?v=20261208"></script>
 <script>
 /* ── Helpers ── */
 function getSb(){ return window.sb; }
@@ -1191,7 +1211,7 @@ function switchTab(id, btn){
     rooms:'system.rooms.view', grades:'system.grades.view', subjects:'system.subjects.view', topics:'system.topics.view',
     teachers:'system.staff.view', students:'system.students.view', evaluationTemplates:'system.evaluation_templates.view',
     msgTemplates:'system.message_templates.view', adminLogs:'system.logs.view', permissions:'system.permissions.view',
-    appearance:'system.appearance.view'
+    appearance:'system.appearance.view', operationalErrors:'system.logs.view'
   };
   const requiredPermission = tabPermissions[id];
   if(requiredPermission && !window.AppPermissions?.has?.(requiredPermission, false)){
@@ -1220,6 +1240,7 @@ function switchTab(id, btn){
   if(id === 'teachers') loadTeachers();
   if(id === 'students') loadStudents();
   if(id === 'adminLogs') loadAdminLogs();
+  if(id === 'operationalErrors') window.SystemOperationalErrors.load();
   if(id === 'appearance') loadSystemTheme();
   if(id === 'evaluationTemplates') loadEvaluationTemplatesAdmin();
   if(id === 'topics') loadTopics();
