@@ -221,7 +221,8 @@
       if (isStaffTuitionView() && currentRole !== "admin" && !canViewAllTuition() && !staffClassIds.has(cs.class_id)) return;
       const baseClass = classMap[cs.class_id];
       if (!baseClass) return;
-      const snapshot = payments[cs.student_id]?.tuition_rate_snapshots?.[cs.class_id];
+      const payment = payments[cs.student_id];
+      const snapshot = payment?.locked_at ? payment.tuition_rate_snapshots?.[cs.class_id] : undefined;
       const cls = classRateForMonth(baseClass, ym, viewer.useLatestRates ? baseClass.tuition_history : snapshot || baseClass.tuition_history);
 
       const regularPeriods = periods.filter(period => !period.is_trial);
@@ -478,11 +479,11 @@
       const component = payment.gross_components?.find(c => c.class_id === row.classId);
       return { ...row, frozenPercent: Number(component?.percent || 0) };
     }), viewer.discountRules || []);
-    if (!viewer.useLatestRates && Object.values(payments).some(payment => Object.keys(payment.tuition_rate_snapshots || {}).length)) {
+    if (!viewer.useLatestRates && Object.values(payments).some(payment => payment.locked_at && Object.keys(payment.tuition_rate_snapshots || {}).length)) {
       const latest = buildRowsForMonth({ym,classes,classStudents,attData,chosenSchedules,trialReqs,suppSessions,payments,billingMode},
         {...viewer,useLatestRates:true});
       const proposed = new Map(latest.map(row => [row.studentId+'_'+row.classId,row]));
-      return result.map(row => ({...row, rateProposal: payments[row.studentId]?.tuition_rate_snapshots?.[row.classId]
+      return result.map(row => ({...row, rateProposal: payments[row.studentId]?.locked_at && payments[row.studentId].tuition_rate_snapshots?.[row.classId]
         ? proposed.get(row.studentId+'_'+row.classId) : undefined}));
     }
     return result;

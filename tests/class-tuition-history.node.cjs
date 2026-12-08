@@ -65,7 +65,10 @@ test('month rates preserve old months and paid snapshots while exposing an adjus
  const newRow=Calculation.buildRowsForMonth(input)[0];
  assert.equal(newRow.amount,600);
  const payment={month:'2026-08-01',amount_paid:500,tuition_rate_snapshots:{c:[rates[0]]}};
- const oldRow=Calculation.buildRowsForMonth({...input,payments:{s:payment}})[0];
+ const unlocked=Calculation.buildRowsForMonth({...input,payments:{s:payment}})[0];
+ assert.equal(unlocked.amount,600);
+ assert.equal(unlocked.rateProposal,undefined);
+ const oldRow=Calculation.buildRowsForMonth({...input,payments:{s:{...payment,locked_at:'2026-08-31'}}})[0];
  assert.equal(oldRow.amount,500);
  assert.equal(oldRow.rateProposal.amount,600);
  assert.equal(payment.amount_paid,500);
@@ -141,5 +144,20 @@ test('rate changes are versioned, audited, concurrent-safe and preserve collecte
   assert.equal(Number(adjusted.amount_paid),500);
   assert.deepEqual(adjusted.tuition_rate_snapshots,{});
   assert.equal(Number((await db.query('SELECT count(*) FROM class_tuition_rate_changes')).rows[0].count),3);
+  await db.exec(`
+   CREATE FUNCTION save_tuition_discount_basis(date,jsonb) RETURNS void LANGUAGE plpgsql AS $$
+   BEGIN
+     UPDATE tuition_payments SET tuition_rate_refresh_needed=false
+       WHERE (tuition_payments.amount_due, tuition_payments.gross_amount) IS DISTINCT FROM (0::numeric,0::numeric);
+   END;$$;
+  `);
+  await db.query("UPDATE tuition_payments SET tuition_rate_snapshots=$1 WHERE month='2026-08-01'",[JSON.stringify(payments[1].tuition_rate_snapshots)]);
+  await db.query("UPDATE tuition_payments SET tuition_rate_snapshots=$1 WHERE month='2026-07-01'",[JSON.stringify(payments[1].tuition_rate_snapshots)]);
+  await db.exec(fs.readFileSync('SQL sync unclosed tuition rates.sql','utf8'));
+  assert.equal((await db.query("SELECT class_tuition_rate($1,'2026-08-01',$2) r",[cls,student])).rows[0].r.tuition_fee,100);
+  const reopened=(await db.query("SELECT * FROM tuition_payments WHERE month='2026-07-01'")).rows[0];
+  assert.deepEqual(reopened.tuition_rate_snapshots,{});
+  assert.equal(reopened.tuition_rate_refresh_needed,true);
+  assert.equal(Number(reopened.amount_paid),500);
  } finally {await db.close();}
 });

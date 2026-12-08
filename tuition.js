@@ -1670,10 +1670,6 @@ Nhập số tiền hoàn lại (>0):`,
                onclick="event.stopPropagation();editNote('${g.studentId}','${ym}',${g.amount})">
                 📝 ${note ? "Sửa ghi chú" : "Ghi chú"}
               </button>`);
-      if (needRecalc && hasTuitionPermission("tuition.lock", false)) actionItems.push(`<button class="action-btn" style="background:#ef4444;color:#fff;margin-top:2px"
-               onclick="event.stopPropagation();recalcOneTuition('${g.studentId}','${ym}')">
-                🔄 Tính lại
-              </button>`);
       const actionButtons = actionItems.length
         ? `<div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start">${actionItems.join("")}</div>`
         : '<span style="color:var(--muted);font-size:12px">—</span>';
