@@ -815,7 +815,9 @@ async function handleTuitionNoticeCommand(message) {
         pendingWorkWakeups.add('dispatch');
       } else {
         status = 'not_queued';
-        reason = data?.reason === 'Đã thanh toán đủ hoặc đã có yêu cầu chờ gửi'
+        reason = ['Đã thanh toán đủ hoặc đã có yêu cầu chờ gửi',
+          'Đã có yêu cầu học phí chờ xử lý hoặc cần đối soát.',
+          'Không có học phí còn thiếu đủ điều kiện gửi.'].includes(data?.reason)
           ? data.reason : 'Hệ thống không tạo thêm yêu cầu gửi.';
       }
     } else {
