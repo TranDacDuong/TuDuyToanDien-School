@@ -433,10 +433,14 @@ form.onsubmit = async (e) => {
 
   if(editingClassId){
     const effectiveFrom = effectiveFromValue();
-    const [{ data: oldSchedules }, { data: oldChoices }] = await Promise.all([
+    const [{ data: oldSchedules, error: oldScheduleError }, { data: oldChoices, error: oldChoiceError }] = await Promise.all([
       sb.from("class_schedules").select("id,session_no,weekday,start_time,end_time,effective_from").eq("class_id", classId),
       sb.from("class_student_schedules").select("class_id,student_id,session_no,schedule_id,effective_from").eq("class_id", classId),
     ]);
+    if(oldScheduleError || oldChoiceError){
+      alert("Lỗi tải lịch hiện tại: "+(oldScheduleError || oldChoiceError).message);
+      return;
+    }
     const sameMonthIds = (oldSchedules || [])
       .filter(s => (s.effective_from || "2000-01-01") === effectiveFrom)
       .map(s => s.id);
@@ -466,9 +470,17 @@ form.onsubmit = async (e) => {
       if(!newBySession[no]) newBySession[no] = [];
       newBySession[no].push(s);
     });
-    const replacementChoices = (oldChoices || []).map(choice => {
+    const choicesByStudentSession = new Map();
+    for(const choice of oldChoices || []){
+      const from = choice.effective_from || "2000-01-01";
+      if(from > effectiveFrom) continue;
+      const key = `${choice.student_id}:${choice.session_no || 1}`;
+      const latest = choicesByStudentSession.get(key);
+      if(!latest || from > (latest.effective_from || "2000-01-01")) choicesByStudentSession.set(key, choice);
+    }
+    const replacementChoices = [...choicesByStudentSession.values()].map(choice => {
       const old = oldById.get(Number(choice.schedule_id));
-      const no = Number(old?.session_no || choice.session_no || 1);
+      const no = Number(choice.session_no || old?.session_no || 1);
       const candidates = newBySession[no] || [];
       const mapped = scheduleReplacements.get(Number(choice.schedule_id));
       const exact = candidates.find(s =>
@@ -482,7 +494,8 @@ form.onsubmit = async (e) => {
     if(replacementChoices.length){
       const { error: choiceError } = await sb.from("class_student_schedules").upsert(replacementChoices, { onConflict: "class_id,student_id,session_no,effective_from" });
       if(choiceError){
-        if(oldChoices?.length) await sb.from("class_student_schedules").upsert(oldChoices, { onConflict: "class_id,student_id,session_no,effective_from" });
+        const removedChoices = (oldChoices || []).filter(choice => choice.effective_from === effectiveFrom);
+        if(removedChoices.length) await sb.from("class_student_schedules").upsert(removedChoices, { onConflict: "class_id,student_id,session_no,effective_from" });
         if(newScheduleIds.length) await sb.from("class_schedules").delete().in("id", newScheduleIds);
         alert("Lỗi cập nhật lịch học sinh: "+choiceError.message);
         return;
