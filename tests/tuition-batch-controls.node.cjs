@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
 const ui = fs.readFileSync(path.join(root, 'tuition.js'), 'utf8');
+const batches = fs.readFileSync(path.join(root, 'zalo-send-batches.js'), 'utf8');
 const sql = fs.readFileSync(path.join(root, 'SQL tuition batch controls.sql'), 'utf8');
 
 test('batch controls require permission, serialize clicks and require uncertain-send review', () => {
@@ -11,10 +12,10 @@ test('batch controls require permission, serialize clicks and require uncertain-
   assert.match(control, /hasTuitionPermission\("tuition.zalo_queue.manage", false\)/);
   assert.match(control, /batchControlBusy = true/);
   assert.match(control, /finally \{ batchControlBusy = false/);
-  assert.match(control, /p_batch_id: batchId/);
-  assert.match(control, /p_confirm_uncertain: action === "retry" && uncertain/);
-  assert.match(ui, /controlZaloTuitionBatch\('pause'\)/);
-  assert.match(ui, /controlZaloTuitionBatch\('retry'\)/);
+  assert.match(control, /p_batch_id:\s*batchId/);
+  assert.match(control, /p_confirm_uncertain:\s*action\s*===\s*['"]retry['"]\s*&&\s*uncertain/);
+  assert.match(batches, /button\('Tạm dừng đợt', 'pause'\)/);
+  assert.match(batches, /button\('Gửi lại lượt lỗi', 'retry'\)/);
 });
 
 test('retry preserves successes, active sends and changed balances', () => {
@@ -40,6 +41,6 @@ test('uncertainty no longer pauses peers and resume never requeues ambiguous sen
   assert.match(migration, /DROP TRIGGER IF EXISTS pause_uncertain_tuition_batch/);
   assert.match(migration, /status NOT IN \(''sent'',''cancelled'',''uncertain''\)/);
   assert.doesNotMatch(migration, /SET status=/);
-  assert.match(ui, /controlZaloTuitionBatch\('resume'\)/);
+  assert.match(batches, /button\('Tiếp tục đợt', 'resume'\)/);
   assert.match(ui, /!\["sent", "cancelled", "uncertain"\]\.includes\(row.status\)/);
 });

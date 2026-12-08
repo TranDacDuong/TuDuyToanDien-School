@@ -21,6 +21,8 @@ async function worker({valid=true,downloadFails=false,uncertain=false}={}){
  const source=await fs.readFile(__dirname+'/server.js','utf8'),calls=[],files=[],sent=[],finished=[];
  const context={console,process,Date,Map,gatewayBusy:false,zaloApi:{sendMessage:async(message)=>{sent.push(message);return {attachment:[{msgId:'123'},{msgId:'124'}]};}},
  listenerConnected:true,GATEWAY_URL:'test',GATEWAY_TOKEN:'test',campaignStatus:'idle',nextDispatchPollAt:0,pendingIncoming:new Map(),nextAutomaticTuitionTickAt:Infinity,emptyDispatchPolls:0,
+ READ_ONLY:false,gatewayCooldown:{until:0},nextDispatchDelay:()=>500,checkSenderPermit:async()=>{},unifiedTuitionStreak:0,
+ ...require('./delivery-policy'),
  automaticTuitionScheduler:{schedule:()=>({})},dispatchPacing:()=>({}),gatewayRequest:async payload=>{calls.push(payload.action);return payload.action==='claimDispatch'?{job:{kind:'web',job_id:'job',zalo_uid:'parent',content:wire()}}:{valid};},
  prepareOverdueTuitionMedia:content=>prepare(content,{download:async(url,file)=>{calls.push('download');files.push(file);if(downloadFails)throw Error('download failed');await fs.writeFile(file,'test');}}),
  prepareScoreMessageMedia:()=>assert.fail('must use tuition QR preparation'),localStore:{send:async(key,identity,operation)=>{assert.equal(identity.qrUrls.length,2);return operation();}},
@@ -30,7 +32,7 @@ async function worker({valid=true,downloadFails=false,uncertain=false}={}){
 }
 test('worker sends text plus all QR attachments once, only after final debt validation',async()=>{
  const result=await worker();assert.equal(result.sent.length,1);assert.equal(result.sent[0].msg,'Outstanding tuition');assert.equal(result.sent[0].attachments.length,2);
- assert.deepEqual(result.calls,['claimDispatch','download','download','validateOverdueTuition']);assert.equal(result.finished[0].status,'sent');
+ assert.deepEqual(result.calls,['claimTuitionNoticeV3','claimDispatch','download','download','validateOverdueTuition']);assert.equal(result.finished[0].status,'sent');
 });
 test('worker never sends text alone on image failure or changed debt, and never retries ambiguous delivery',async()=>{
  for(const options of [{valid:false},{downloadFails:true}]){const r=await worker(options);assert.equal(r.sent.length,0);assert.equal(r.finished[0].status,'failed');}

@@ -9,6 +9,7 @@ test('automatic progress separates latest parent batch and escapes errors', () =
   const context = { currentRole: 'admin', hasTuitionPermission: () => true,
     monthPicker: { value: '2026-10' }, automaticTuitionError: '',
     automaticTuitionControl: { paused: false }, automaticTuitionControlBusy: false,
+    manualWorkCheckBusy: false,
     automaticLabels: { sent: 'Sent', queued: 'Queued' },
     esc: value => String(value).replaceAll('<', '&lt;'),
     automaticTuitionRows: [

@@ -8,6 +8,7 @@ function harness(busy = false) {
   let handler, saved = 0, exited = false;
   const context = { app: { post: (_, fn) => handler = fn }, gatewayBusy: busy, shuttingDown: false,
     Date, sleep: async () => { context.gatewayBusy = false; }, persistIncoming: () => saved++,
+    workWakeup: { close() {} },
     setTimeout: fn => fn(), process: { exit: () => exited = true } };
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf("app.post('/api/shutdown'"), source.indexOf('app.listen(PORT')), context);

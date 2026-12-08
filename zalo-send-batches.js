@@ -68,7 +68,10 @@
   }
 
   function progress(row) {
-    return `<strong>${row.sent}/${row.total} đã gửi</strong><br>${row.waiting} chờ · ${row.processing} đang gửi · ${row.errors} lỗi · ${row.uncertain || 0} chưa xác nhận · ${row.skipped} bỏ qua`;
+    const failures = row.uncertain == null
+      ? `${row.errors} lỗi hoặc chưa xác nhận`
+      : `${row.errors} lỗi · ${row.uncertain} chưa xác nhận`;
+    return `<strong>${row.sent}/${row.total} đã gửi</strong><br>${row.waiting} chờ · ${row.processing} đang gửi · ${failures} · ${row.skipped} bỏ qua`;
   }
 
   function overviewList() {
@@ -86,7 +89,7 @@
     if (!rows.length) return button('← Tổng quan', 'home') + '<p>Không có đợt gửi phù hợp.</p>';
     return `${button('← Tổng quan', 'home')}<table><thead><tr><th>Đợt gửi</th><th>Phụ huynh</th><th>Tiến độ</th><th></th></tr></thead><tbody>${rows.map(row => `
       <tr><td><strong>${escape(row.title)}</strong><br>${escape(labels[row.category])} · ${escape(date(row.started))}</td>
-      <td>${row.recipients}</td><td><strong>${row.sent}/${row.total} đã gửi</strong><br>${row.waiting} chờ · ${row.processing} đang gửi · ${row.errors} lỗi · ${row.skipped} bỏ qua${row.paused ? ` · ${row.paused} tạm dừng` : ''}</td>
+      <td>${row.recipients}</td><td>${progress(row)}${row.paused ? ` · ${row.paused} tạm dừng` : ''}</td>
       <td>${button('Xem đợt', 'open', row.batch_key)}</td></tr>`).join('')}</tbody></table>${pager(batchOffset,40,rows.length)}`;
   }
 

@@ -52,8 +52,8 @@ test('unread rows have bold previews and red counters; reply labels cannot filte
  assert.equal(await page.locator('#friend_two .name-primary').evaluate(n=>getComputedStyle(n).fontWeight),'500');
  assert.equal(await page.locator('#friend_two .friend-badge').isVisible(),false);
  assert.equal(await page.locator('#friend_one .friend-badge').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(239, 68, 68)');
- await page.screenshot({path:'scratch/inbox-unread-desktop.png'});
- await page.setViewportSize({width:390,height:844});await page.screenshot({path:'scratch/inbox-unread-mobile.png'});
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.locator('#friend_one .friend-badge').isVisible(),true);
  await page.evaluate(()=>{allFriends[0].unreadCount=0;render();});
  assert.equal(await page.locator('#friend_one').getAttribute('class').then(c=>c.includes('unread')),false);
  assert.equal(await page.locator('#friend_one .friend-badge').isVisible(),false);

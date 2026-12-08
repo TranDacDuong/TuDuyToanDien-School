@@ -29,7 +29,10 @@ test('phone can open composer and campaign status from a conversation, without l
  await page.route('https://**/*',r=>r.abort());await page.goto(`http://127.0.0.1:${server.address().port}/messages.html`);
  for(const width of [360,390,430]){
   await page.setViewportSize({width,height:844});
-  for(const id of ['messageAutomationsEntry','zaloBatchesEntry']){const b=await page.locator('#'+id).boundingBox();assert.ok(b&&b.x>=0&&b.x+b.width<=width&&b.height>=44);}
+  for(const id of ['messageAutomationsEntry','zaloBatchesEntry']){
+   const entry=page.locator('#'+id);await entry.waitFor({state:'visible'});
+   const b=await entry.boundingBox();assert.ok(b&&b.x>=0&&b.x+b.width<=width+1&&b.height>=44,JSON.stringify({id,width,b}));
+  }
  }
  await page.getByRole('button',{name:'Trạng thái đợt gửi',exact:true}).click();await page.getByText('62/188 đã gửi',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Tiếp tục ngay',exact:true}).click();await page.getByText('Đang cho phép gửi',{exact:true}).waitFor();

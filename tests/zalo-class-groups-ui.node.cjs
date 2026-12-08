@@ -19,6 +19,7 @@ test('private and class tabs, group timeline, scoped roster, queued reply and mo
  const sb={rpc:async(name,args)=>{calls.push({name,args});return {data:name==='list_zalo_class_groups'?[group]:name==='list_zalo_class_group_messages'?rows.slice().reverse():'msg'};},removeChannel:()=>{}};
  const esc=s=>String(s||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),escapeJs=s=>s;
  const shouldRenderOfficialAudienceItem=()=>false,getOfficialAudienceDisplayName=u=>u.full_name,renderConversationNameHtml=(i,n)=>esc(n),formatRole=()=>'',formatListTime=()=> '16:00';
+ ${between('function getParentZaloName(', 'function formatParentSenderLabel(')}
  const makeConversationListItem=(users,options)=>({friend_id:users.id,users,...options}),resetZaloSendMode=()=>{};
  ${between('function setComposerEnabled(','async function refreshZaloSendMode(')}
  ${between('function syncMobileConversationState(','window.closeMobileConversation =')}

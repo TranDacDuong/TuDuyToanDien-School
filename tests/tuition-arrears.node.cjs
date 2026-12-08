@@ -20,7 +20,7 @@ test('campaign includes old-only students without changing the current-month tui
     currentRows: [{ studentId: 's', studentName: 'Nhật Minh', phone: '0987655826', amount: 960000, ym: '2026-10', parentContacts: [{ id: 'p', phone: '0987654321', full_name: 'Parent' }] }],
     paymentMap: { s: { amount_paid: 0 } },
     zaloArrears: new Map([
-      ['s', { student_id: 's', debts: [{ month: '2026-08-01', remaining: 240000 }, { month: '2026-09-01', remaining: 360000 }] }],
+      ['s', { student_id: 's', debts: [{ month: '2026-08-01', remaining: 240000 }, { month: '2026-09-01', remaining: 360000 }, { month: '2026-10-01', remaining: 960000 }] }],
       ['old', { student_id: 'old', student_name: 'Minh Anh', phone: '0987655827', current_amount_due: 0, parents: [{ id: 'p', phone: '0987654321' }], debts: [{ month: '2026-08-01', remaining: 100000 }] }]
     ]),
     currentZaloCampaignItems: [], getStatus: (due, paid) => due > paid ? 'outstanding' : 'paid',

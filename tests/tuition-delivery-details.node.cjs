@@ -65,7 +65,7 @@ test('a failed tuition message does not pause peers and the following job succee
     localStore: { send: async (key, identity, operation) => operation() },
     zaloApi: { sendMessage: async text => { if (text === 'bad') throw Error('Recipient unavailable'); return 'id'; } },
     requireSendAcknowledgement: value => value,
-    isZaloLimitError: () => false, isUncertainSendError: () => false,
+    ...require('../services/zalo-bot/delivery-policy'),
     acknowledgeDispatch: async value => acknowledgements.push(value),
     gatewayRequest: async () => { throw Error('Must not pause automation for a recipient error'); }
   };

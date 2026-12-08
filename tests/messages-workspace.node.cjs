@@ -92,7 +92,7 @@ test('media links cannot navigate to javascript URLs', () => {
   assert.equal(h.ids.chatAvatar.src, '');
 });
 test('existing composer hooks and Zalo delivery states remain intact', () => {
-  for (const id of ['messageInput', 'sendBtn', 'attachBtn', 'zaloDispatchToggle', 'chatTitle', 'chatSub']) {
+  for (const id of ['messageInput', 'sendBtn', 'attachBtn', 'zaloBatchesEntry', 'chatTitle', 'chatSub']) {
     assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1);
   }
   assert.doesNotMatch(html, /id="messageContextStudent"|id="messageContextWrap"/);

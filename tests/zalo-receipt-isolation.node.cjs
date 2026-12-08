@@ -11,7 +11,7 @@ test('uncertain receipt is isolated and next receipt is sent without pausing aut
   const context = {
     zaloApi: { sendMessage: async () => ++sends === 1 ? { message: 'unconfirmed' } : { message: { msgId: '123' } } },
     localStore: {send: async (key,identity,operation) => operation()},
-    requireSendAcknowledgement, isZaloLimitError: () => false, isUncertainSendError: () => false,
+    requireSendAcknowledgement, ...require('../services/zalo-bot/delivery-policy'),
     gatewayRequest: async p => calls.push(p), acknowledgeDispatch: async p => calls.push(p)
   };
   vm.createContext(context);
@@ -25,19 +25,20 @@ test('uncertain receipt is isolated and next receipt is sent without pausing aut
   assert.equal(sends, 2);
 });
 
-test('actual Zalo rate limit still pauses automation for account safety', async () => {
+test('a rate-limited receipt records failure through the paced sender', async () => {
   const calls = [];
   const context = {
     zaloApi: { sendMessage: async () => { throw new Error('429 rate limit'); } },
     localStore: {send: async (key,identity,operation) => operation()},
-    requireSendAcknowledgement, isZaloLimitError: () => true, isUncertainSendError: () => false,
+    requireSendAcknowledgement, ...require('../services/zalo-bot/delivery-policy'),
     gatewayRequest: async p => calls.push(p), acknowledgeDispatch: async p => calls.push(p)
   };
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('async function sendQueuedTuitionReceipt('), source.indexOf('async function syncQueuedParentAlias(')), context);
   await context.sendQueuedTuitionReceipt({ job_id: 'first', content: 'receipt', zalo_uid: 'parent' });
-  assert.equal(calls[0].action, 'pauseAutomation');
-  assert.equal(calls[1].status, 'failed');
+  assert.deepEqual(calls.map(call => call.action), ['finishTuitionReceipt']);
+  assert.equal(calls[0].status, 'failed');
+  assert.match(calls[0].error, /429 rate limit/);
 });
 
 test('all unified send paths avoid a global pause solely for missing acknowledgement', () => {

@@ -19,6 +19,6 @@ test('single-pass sweep preserves success, active leases, manual pauses and unce
 
 test('completion includes failed, uncertain and cancelled notices', () => {
   assert.ok(ui.includes('const finalized = counts.sent + counts.failed + counts.uncertain + counts.cancelled'));
-  assert.ok(ui.includes('const active = durable.finalized < durable.total'));
-  assert.ok(!ui.includes('const active = c.sent + c.cancelled < durable.total'));
+  assert.ok(ui.includes("zaloDurableProgress.rows.some(row => row.unified) ? 'notice' : 'tuition'"));
+  assert.ok(ui.includes("params.set('batch', batchKey)"));
 });

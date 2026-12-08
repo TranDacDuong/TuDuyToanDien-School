@@ -28,12 +28,14 @@ test('center-wide enumeration never holds the sender or delays a pending dispatc
   const fn=source.slice(source.indexOf('async function syncGatewayOutbox()'),source.indexOf('async function sendQueuedAutomaticTuition'));
   const calls=[];let release;
   const ctx=vm.createContext({Date,console,gatewayBusy:false,zaloApi:{},listenerConnected:true,GATEWAY_URL:'url',GATEWAY_TOKEN:'token',campaignStatus:'idle',nextDispatchPollAt:0,nextAutomaticTuitionTickAt:0,emptyDispatchPolls:0,pendingIncoming:new Map(),
+    READ_ONLY:false,gatewayCooldown:{until:0},IDLE_CHECK_MS:3600000,nextDispatchDelay:()=>500,
+    checkSenderPermit:async()=>{},unifiedTuitionStreak:0,
     automaticTuitionScheduler:{tick:()=>new Promise(resolve=>{release=resolve;}),schedule:()=>({})},
-    dispatchPacing:()=>({}), gatewayRequest:async payload=>{calls.push(payload.action);return {job:{kind:'receipt'}};},
+    dispatchPacing:()=>({}), gatewayRequest:async payload=>{calls.push(payload.action);return payload.action==='claimDispatch'?{job:{kind:'receipt'}}:{data:null};},
     sendQueuedTuitionReceipt:async()=>{calls.push('receipt-sent');}});
   vm.runInContext(fn,ctx);
   await ctx.syncGatewayOutbox();
-  assert.deepEqual(calls,['claimDispatch','receipt-sent']);assert.equal(ctx.gatewayBusy,false);release();
+  assert.deepEqual(calls,['claimTuitionNoticeV3','claimDispatch','receipt-sent']);assert.equal(ctx.gatewayBusy,false);release({});
 });
 
 function parentWorker(api) {
