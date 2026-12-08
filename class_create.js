@@ -20,13 +20,18 @@ let classSavePending = false;
 const tuitionEffectiveMonth = document.getElementById("tuitionEffectiveMonth");
 const tuitionHistoryWrap = document.getElementById("tuitionHistoryWrap");
 
-function showTuitionRate(){
+let loadedRateValues = new Map();
+function showTuitionRate(preserveEdits = false){
   const cls=window.TuitionCalculation.classRateForMonth({tuition_history:editingTuitionHistory},tuitionEffectiveMonth.value);
-  tuitionType.value=cls.tuition_type || "per_session";
-  tuitionFee.value=cls.tuition_fee ?? 0;
-  if(makeupFee) makeupFee.value=cls.makeup_fee ?? "";
+  const fields = [[tuitionType, cls.tuition_type || "per_session"], [tuitionFee, cls.tuition_fee ?? 0], [makeupFee, cls.makeup_fee ?? ""]];
+  for(const [field, value] of fields){
+    if(!field) continue;
+    const next = String(value);
+    if(!preserveEdits || !loadedRateValues.has(field) || field.value === loadedRateValues.get(field)) field.value = next;
+    loadedRateValues.set(field, next);
+  }
 }
-tuitionEffectiveMonth?.addEventListener("change",showTuitionRate);
+tuitionEffectiveMonth?.addEventListener("change",()=>showTuitionRate(true));
 let selectedTeacherIds = new Set(); // giáo viên được chọn
 let editingSchedules = [];
 
@@ -399,7 +404,7 @@ form.onsubmit = async (e) => {
       const reason=document.getElementById("tuitionRateReason").value.trim();
       if(!reason){alert("Nhập lý do thay đổi học phí.");return;}
       if(!confirm("Áp dụng mức học phí mới từ tháng "+month+" đến trước mốc thay đổi tiếp theo?\n"+
-        "Tháng đã thu hoặc đã chốt sẽ giữ mức phí cũ. Anh/chị có thể xem chênh lệch và xác nhận tính lại trong trang Học phí.")) return;
+        "Khoản chưa chốt dùng mức giá mới. Khoản đã chốt và số tiền đã thu giữ nguyên.")) return;
       const {data,error}=await sb.rpc("save_class_tuition_rate",{p_class:editingClassId,p_month:month+"-01",
         p_type:tuition_type,p_fee:tuition_fee,p_makeup:makeup_fee,p_expected_history:editingTuitionHistory,p_reason:reason});
       if(error) throw error;
