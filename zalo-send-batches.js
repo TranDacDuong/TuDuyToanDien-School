@@ -93,7 +93,10 @@
   function itemActions(item) {
     const out = [];
     if (waiting.has(item.status) || (['web', 'notice'].includes(item.queue) && ['failed', 'uncertain'].includes(item.status))) out.push(button('Bỏ qua', 'skip', item.id));
-    if (!item.awaiting_second_scan && (item.queue === 'evaluation_missing' || (item.status === 'failed' && (item.queue !== 'tuition' || item.completed_parts === 0)) || (item.queue === 'notice' && item.status === 'uncertain'))) out.push(button('Gửi lại', 'retry', item.id));
+    if (item.queue === 'notice' && item.status === 'uncertain' && !item.paused && Number(item.completed_parts) === 0 &&
+        item.error_message?.startsWith('Zalo returned no message id; verify delivery before retrying')) {
+      out.push(button('Đã kiểm tra, gửi lại', 'replaceMissing', item.id));
+    } else if (!item.awaiting_second_scan && (item.queue === 'evaluation_missing' || (item.status === 'failed' && (item.queue !== 'tuition' || item.completed_parts === 0)) || (item.queue === 'notice' && item.status === 'uncertain'))) out.push(button('Gửi lại', 'retry', item.id));
     if (item.queue === 'tuition' && item.status === 'sent' && item.completed_parts < item.total_parts && item.error_message) out.push(button('Gửi bù QR', 'repairQr', item.id));
     if (item.parent_id) out.push(button('Mở hội thoại', 'thread', item.parent_id));
     return out.join(' ');
@@ -195,6 +198,7 @@
     const bulkRetry = command === 'retry' && !value;
     const ambiguous = command === 'retry' && item?.status === 'uncertain';
     if (ambiguous && !confirm('Bạn đã kiểm tra hội thoại Zalo và xác nhận phần này chưa được gửi?')) return;
+    if (command === 'replaceMissing' && !confirm('Bạn đã kiểm tra hội thoại Zalo và xác nhận phụ huynh chưa nhận thông báo này? Hệ thống sẽ tính lại công nợ và xếp một lượt mới cho riêng phụ huynh này.')) return;
     if (command === 'repairQr' && !confirm('Bạn đã kiểm tra hội thoại và xác nhận phụ huynh chưa nhận ảnh QR?')) return;
     if (command === 'skip' && !confirm(value ? 'Bỏ qua lượt gửi này?' : 'Bỏ qua các lượt chưa gửi trong đợt?')) return;
     if (bulkRetry && !confirm('Gửi lại các lượt lỗi và chưa xác nhận trong đợt? Chỉ tiếp tục nếu bạn đã kiểm tra trên Zalo rằng các phần chưa xác nhận chưa đến người nhận.')) return;
@@ -208,6 +212,10 @@
         const result = await response.json();
         if (!response.ok || !result.accepted) throw new Error(result.error || 'Bot chưa nhận tín hiệu.');
         status('Bot đã nhận tín hiệu kiểm tra.');
+      } else if (command === 'replaceMissing') {
+        const { error } = await sb.rpc('replace_unconfirmed_tuition_notice', { p_job: value });
+        if (error) throw error;
+        status('Đã xếp một lượt học phí mới.');
       } else if (command === 'repairQr') {
         const { data, error } = await sb.rpc('request_tuition_qr_repair', { p_job_id: value });
         if (error) throw error;
