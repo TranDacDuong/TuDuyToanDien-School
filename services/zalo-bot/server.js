@@ -817,6 +817,8 @@ async function handleTuitionNoticeCommand(message) {
         status = 'not_queued';
         reason = ['Đã thanh toán đủ hoặc đã có yêu cầu chờ gửi',
           'Đã có yêu cầu học phí chờ xử lý hoặc cần đối soát.',
+          'Lượt học phí đang tạm dừng trong đợt.',
+          'Lượt học phí cần đối soát trong đợt trước.',
           'Không có học phí còn thiếu đủ điều kiện gửi.'].includes(data?.reason)
           ? data.reason : 'Hệ thống không tạo thêm yêu cầu gửi.';
       }
