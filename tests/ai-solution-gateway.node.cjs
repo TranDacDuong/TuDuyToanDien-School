@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const {stripTypeScriptTypes}=require('node:module');
 function setup(env={},fetcher=async()=>new Response('{}',{status:429})){
  let handler;const calls=[];
- vm.runInNewContext(stripTypeScriptTypes(fs.readFileSync('supabase/functions/ai-solution/index.ts','utf8'),{mode:'transform'}),{
+ vm.runInNewContext(stripTypeScriptTypes(fs.readFileSync('supabase/functions/ai-solution/index.ts','utf8')),{
   Deno:{env:{get:name=>env[name]},serve:fn=>handler=fn},Response,Request,AbortSignal,
   fetch:async(url,options)=>{calls.push({url,options});return fetcher(calls.length,url,options)}
  });
