@@ -26,7 +26,7 @@
   const INTERNAL_ROLES = new Set(["admin", "teacher", "assistant", "marketing"]);
   const DEFAULT_ATTENDANCE_LOCATION = {
     name: "MindUp - Tư Duy Toàn Diện",
-    address: "Số 124 phố Chùa Quỳnh, Phường Bạch Mai, thành phố Hà Nội",
+    address: "Số 25 phố Chùa Quỳnh, Phường Bạch Mai, thành phố Hà Nội",
     latitude: 20.9999701,
     longitude: 105.8576233,
     radius_meters: 200,
