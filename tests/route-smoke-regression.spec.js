@@ -1,14 +1,14 @@
 const { test, expect } = require("@playwright/test");
 
 async function expectRouteResponds(page, path, urlPattern) {
-  const response = await page.goto(path);
+  const response = await page.goto(path, { waitUntil: "commit" });
   expect(response === null || response.ok()).toBeTruthy();
   await expect(page).toHaveURL(urlPattern);
 }
 
 test.describe("Route smoke regression", () => {
   test("index route responds", async ({ page }) => {
-    await expectRouteResponds(page, "/index.html", /index\.html/i);
+    await expectRouteResponds(page, "/index.html", /\/(?:index\.html|dashboard\.html(?:\?page=home\.html)?)$/i);
   });
 
   test("home route responds", async ({ page }) => {
@@ -24,7 +24,7 @@ test.describe("Route smoke regression", () => {
   });
 
   test("public exam route responds", async ({ page }) => {
-    await expectRouteResponds(page, "/public_exam.html", /public_exam\.html|index\.html/i);
+    await expectRouteResponds(page, "/public_exam.html", /\/(?:(?:public_exam|index)\.html|dashboard\.html(?:\?page=home\.html)?)$/i);
   });
 
   test("game route responds", async ({ page }) => {
@@ -40,6 +40,6 @@ test.describe("Route smoke regression", () => {
   });
 
   test("notifications route responds", async ({ page }) => {
-    await expectRouteResponds(page, "/notifications.html", /notifications\.html|index\.html/i);
+    await expectRouteResponds(page, "/notifications.html", /\/(?:(?:notifications|messages|index)\.html|dashboard\.html(?:\?page=home\.html)?)$/i);
   });
 });

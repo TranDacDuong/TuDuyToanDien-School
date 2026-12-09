@@ -304,7 +304,7 @@ BEGIN
     WHERE status='processing' AND lease_until<=now();
   IF EXISTS (SELECT 1 FROM public.automatic_tuition_reminders WHERE status='processing') THEN RETURN; END IF;
 $guard$);
-    EXECUTE s;
+    EXECUTE replace(replace(s,E'\r\n',E'\n'),E'\r',E'\n');
   END IF;
 END;
 $migration$;
@@ -331,7 +331,7 @@ BEGIN
     WHERE status='processing' AND lease_until<=now();
   IF EXISTS (SELECT 1 FROM public.automatic_tuition_reminders WHERE status='processing') THEN RETURN; END IF;
 $guard$ from pos for 5);
-      EXECUTE s;
+      EXECUTE replace(replace(s,E'\r\n',E'\n'),E'\r',E'\n');
     END IF;
   END LOOP;
 END;
@@ -403,7 +403,7 @@ BEGIN
       '''failed'', (SELECT count(*) FROM public.automatic_tuition_reminders WHERE status=''uncertain'') + (SELECT count(*) FROM public.zalo_outbox');
     s:=replace(s,'''processing'', (SELECT count(*) FROM public.zalo_outbox',
       '''processing'', (SELECT count(*) FROM public.automatic_tuition_reminders WHERE status=''processing'') + (SELECT count(*) FROM public.zalo_outbox');
-    EXECUTE s;
+    EXECUTE replace(replace(s,E'\r\n',E'\n'),E'\r',E'\n');
   END IF;
 END;
 $status$;
@@ -422,7 +422,7 @@ BEGIN
     WHERE r.dispatch_uid=p_zalo_uid AND r.status IN ('processing','uncertain')
       AND (r.payload->>'content'=p_content OR p_content='Mã QR thanh toán học phí MindUp')) THEN RETURN 'deferred'; END IF;
 $guard$||anchor);
-    EXECUTE s;
+    EXECUTE replace(replace(s,E'\r\n',E'\n'),E'\r',E'\n');
   END IF;
 END;
 $sync$;

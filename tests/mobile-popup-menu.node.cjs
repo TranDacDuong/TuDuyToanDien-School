@@ -55,6 +55,7 @@ test('mobile menu replaces bottom navigation, respects roles and sits below mess
   }
   await page.setViewportSize({width:1440,height:900});
   await page.evaluate(()=>{applyRoleMenu('admin');openSidebar();});
+  await page.waitForFunction(()=>document.getElementById('sidebar').getBoundingClientRect().x===0);
   const desktop=await page.locator('#sidebar').boundingBox();assert.equal(desktop.x,0);assert.equal(desktop.width,240);
   assert.deepEqual(errors,[]);
 });

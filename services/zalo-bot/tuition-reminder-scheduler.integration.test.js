@@ -12,7 +12,7 @@ function gatewayHarness() {
   let handler;
   const calls = [];
   const source = fs.readFileSync(path.join(root, 'supabase/functions/zalo-gateway/index.ts'), 'utf8');
-  vm.runInNewContext(stripTypeScriptTypes(source, { mode: 'transform' }), {
+  vm.runInNewContext(stripTypeScriptTypes(source), {
     Deno: { env: { get: name => ({ ZALO_GATEWAY_TOKEN: 'test-token', SUPABASE_URL: 'https://test.invalid', SUPABASE_SERVICE_ROLE_KEY: 'service' })[name] },
       serve: fn => { handler = fn; } },
     Response, AbortSignal, console,
@@ -30,7 +30,7 @@ test('unified tuition gateway rejects injected fields and invalid schedule/part 
   assert.equal((await g.request({action:'claimTuitionNotice',args:{p_allowed:true,p_slot:7}})).status,400);
   assert.equal(g.calls.length,0);
   await g.request({action:'claimTuitionNotice',args:{p_allowed:true,p_slot:5}});
-  assert.equal(g.calls[0].name,'claim_tuition_notification_v1');
+  assert.equal(g.calls[0].name,'claim_tuition_notification_wakeup');
   assert.equal((await g.request({action:'finishTuitionNoticePart',args:{p_id:'bad',p_token:'bad',p_index:-1,p_external_id:'123:4'}})).status,400);
   assert.equal(g.calls.length,1);
 });
@@ -56,7 +56,7 @@ test('gateway uses one combined claim and token-bound shared reservation', async
   const pacing = { spacingSeconds: 0, batchSize: 50, batchPauseSeconds: 0 };
   await g.request({ action: 'claimDispatch', pacing,
     automaticSchedule: { today: '2026-10-06', allowed: true, due: { slot: 5 } } });
-  assert.equal(g.calls.at(-1).name, 'claim_next_mindup_zalo_dispatch_with_automatic');
+  assert.equal(g.calls.at(-1).name, 'claim_zalo_dispatch_with_learning_metadata');
   assert.equal(g.calls.at(-1).args.p_slot, 5);
   await g.request({ action: 'claimDispatch', pacing });
   assert.equal(g.calls.at(-1).args.p_allowed, false); // Old bot cannot claim automatic jobs.

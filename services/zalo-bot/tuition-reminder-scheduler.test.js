@@ -6,7 +6,9 @@ const bank = { code: 'vietinbank', account: '104888332556' };
 const child = (id = 'child-1', remaining = 500000) => ({
   student_id: id, student_name: 'Nguyen Gia Linh', remaining, payment_phone: '0912422333'
 });
-const candidate = { parent_id: 'parent-1', phone: '0912422333', children: [child(), child('child-2', 300000)] };
+const candidate = { parent_id: 'parent-1', phone: '0912422333', children: [
+  child(), { ...child('child-2', 300000), student_name: 'Tran Bao Han' }
+] };
 const clock = () => new Date('2026-10-06T03:00:00Z');
 
 test('safe shutdown stops between parent task enqueues and resumes idempotently later', async () => {
@@ -44,8 +46,8 @@ test('all three slots shift through lunar 1/2 and latest-only catchup stays curr
 test('group contains both names, separate exact-amount QRs and established SEVQR memo', () => {
   const payload = buildPayload(candidate, '2026-10', bank);
   assert.equal(payload.parts.length, 3);
-  assert.match(payload.parts[0].content, /500\.000 VNĐ/);
-  assert.match(payload.parts[0].content, /tháng 10\/2026/);
+  assert.match(payload.parts[0].content, /Nguyen Gia Linh tháng 10 năm 2026:\nTổng số tiền: 500\.000đ/);
+  assert.match(payload.parts[0].content, /Tran Bao Han tháng 10 năm 2026:\nTổng số tiền: 300\.000đ/);
   assert.equal(new URL(payload.parts[1].url).searchParams.get('addInfo'), 'SEVQR HP1026 Gia Linh 2333');
   assert.equal(new URL(payload.parts[2].url).searchParams.get('amount'), '300000');
   const [text, attachments] = payload.grouped_content.split('\n__TUITION_QRS__');
@@ -58,7 +60,7 @@ test('group contains both names, separate exact-amount QRs and established SEVQR
   assert.throws(() => buildPayload({ children: [child(), child()] }, '2026-10', bank), /duplicate/);
   assert.throws(() => buildPayload(candidate, '2026-10', { code: '../bad', account: '1' }), /bank/);
 });
-test('arrears QR preserves registered multi-month memo and itemized balances', () => {
+test('arrears notice lists debt months and QR preserves registered multi-month memo', () => {
   const debts = [
     { month: '2026-08-01', remaining: 240000 },
     { month: '2026-09-01', remaining: 360000 },
@@ -69,7 +71,7 @@ test('arrears QR preserves registered multi-month memo and itemized balances', (
   const qr = new URL(payload.parts[1].url);
   assert.equal(qr.searchParams.get('addInfo'), transfer_memo);
   assert.equal(qr.searchParams.get('amount'), '1560000');
-  for (const month of ['08', '09', '10']) assert.ok(payload.content.includes(`Tháng ${month}/2026`));
+  assert.match(payload.content, /1\.560\.000đ bao gồm học phí của các tháng 8, 9, 10\./);
 });
 
 test('tick retries use same persisted month/slot; lunar excluded day makes zero RPCs', async () => {
