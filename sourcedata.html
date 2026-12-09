@@ -494,10 +494,14 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
   <button class="tab" data-permission="system.message_templates.view" data-testid="system-tab-msg-templates" onclick="switchTab('msgTemplates',this)">💬 Tin nhắn tự động</button>
   <button class="tab" data-permission="system.logs.view" data-testid="system-tab-logs" onclick="switchTab('adminLogs',this)">📋 Nhật ký vận hành</button>
   <button class="tab" data-permission="system.logs.view" onclick="switchTab('operationalErrors',this)">Lỗi hệ thống</button>
+  <button class="tab" id="facilityDocumentsTab" hidden onclick="switchTab('facilityDocuments',this)">Hồ sơ cơ sở</button>
   <button class="tab" data-permission="system.permissions.view" data-testid="system-tab-permissions" onclick="switchTab('permissions',this)">🔐 Phân quyền</button>
   <button class="tab" data-permission="system.appearance.view" data-testid="system-tab-appearance" onclick="switchTab('appearance',this)">🎨 Giao diện</button>
 </div>
 
+<div id="facilityDocuments" class="panel">
+  <div class="panel-body" id="facilityDocumentsApp"></div>
+</div>
 <div id="operationalErrors" class="panel">
   <div class="table-card" style="padding:16px">
     <h3>Lỗi hệ thống</h3>
@@ -1194,6 +1198,9 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 
 <script src="./evaluation_templates_admin.js?v=20260622-session-evaluation3"></script>
 <script src="system-operational-errors.js?v=20261208"></script>
+<link rel="stylesheet" href="facility-documents.css?v=20261209">
+<script src="facility-document-templates.js?v=20261209"></script>
+<script src="facility-documents.js?v=20261209"></script>
 <script>
 /* ── Helpers ── */
 function getSb(){ return window.sb; }
@@ -1207,6 +1214,7 @@ function toast(msg, dur=2000){
 
 /* ── Tab switch ── */
 function switchTab(id, btn){
+  if(id === 'facilityDocuments' && document.getElementById('facilityDocumentsTab').hidden) return;
   const tabPermissions = {
     rooms:'system.rooms.view', grades:'system.grades.view', subjects:'system.subjects.view', topics:'system.topics.view',
     teachers:'system.staff.view', students:'system.students.view', evaluationTemplates:'system.evaluation_templates.view',
@@ -1241,6 +1249,7 @@ function switchTab(id, btn){
   if(id === 'students') loadStudents();
   if(id === 'adminLogs') loadAdminLogs();
   if(id === 'operationalErrors') window.SystemOperationalErrors.load();
+  if(id === 'facilityDocuments') window.FacilityDocuments.open();
   if(id === 'appearance') loadSystemTheme();
   if(id === 'evaluationTemplates') loadEvaluationTemplatesAdmin();
   if(id === 'topics') loadTopics();
@@ -2015,6 +2024,7 @@ async function init(){
   const canStaff = window.AppPermissions?.has?.('system.staff.view', profile?.role === 'admin');
   const canStudents = window.AppPermissions?.has?.('system.students.view', profile?.role === 'admin');
   const canLogs = window.AppPermissions?.has?.('system.logs.view', profile?.role === 'admin');
+  document.getElementById('facilityDocumentsTab').hidden = profile?.role !== 'admin';
   if(canGrades || canSubjects || canTopics || canStaff || canStudents){
     try { await loadDropdowns(); } catch (e) { console.error("loadDropdowns error:", e); }
   }
@@ -2046,7 +2056,8 @@ async function init(){
   if(tab){
     const targetBtn = document.querySelector(`.tab[onclick*="'${tab}'"]`);
     const targetPanel = document.getElementById(tab);
-    const allowed = targetBtn && window.AppPermissions?.has?.(targetBtn.dataset.permission, false);
+    const allowed = targetBtn && (tab === 'facilityDocuments'
+      ? !targetBtn.hidden : window.AppPermissions?.has?.(targetBtn.dataset.permission, false));
     if(targetBtn && targetPanel && allowed) switchTab(tab, targetBtn);
     else selectFirstAllowedSystemTab();
   }else{

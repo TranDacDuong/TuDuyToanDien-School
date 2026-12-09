@@ -1,0 +1,8 @@
+#facilityDocumentsApp .facility-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
+#facilityDocumentsApp label { display:block; margin:8px 0; }
+#facilityDocumentsApp :is(select,input:not([type=file]),textarea) { display:block; width:100%; margin-top:4px; font:inherit; }
+#facilityDocumentsApp textarea { min-height:300px; resize:vertical; }
+#facilityDocumentsApp ul { padding-inline-start:22px; overflow-wrap:anywhere; }
+#facilityDocumentsTab[hidden] { display:none; }
+#facilityDocuments.panel.active { grid-template-columns:minmax(0,1fr); }
+#facilityDocumentsApp { max-width:960px; width:100%; }
