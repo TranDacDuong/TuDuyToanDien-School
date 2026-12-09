@@ -1,5 +1,9 @@
 .enrollment-disclosure { margin: 20px 0; min-width: 0; }
 .enrollment-disclosure[hidden] { display: none; }
+.enrollment-disclosure .disclosure-heading { text-align: center; break-inside: avoid; }
+.enrollment-disclosure .disclosure-national-title { font-weight: 700; margin: 0; line-height: 1.5; }
+.enrollment-disclosure .disclosure-motto { display: inline-block; font-weight: 700; margin: 6px 0 12px; padding-bottom: 6px; border-bottom: 1px solid currentColor; }
+.enrollment-disclosure .disclosure-heading h2 { margin: 10px 0 18px; }
 .enrollment-disclosure h3 { margin: 18px 0 6px; }
 .enrollment-disclosure .disclosure-table { overflow-x: auto; }
 .enrollment-disclosure table { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -28,7 +28,11 @@
         row.forEach(cell => node(doc,'td',cell,tr));
       }
     }
-    node(doc,'h2',`Công khai tuyển sinh dạy thêm năm ${data.year || '…'}`,root);
+    const heading = node(doc,'div',null,root);
+    heading.className = 'disclosure-heading';
+    node(doc,'p','CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM',heading).className = 'disclosure-national-title';
+    node(doc,'p','Độc lập - Tự do - Hạnh phúc',heading).className = 'disclosure-motto';
+    node(doc,'h2',`Công khai tuyển sinh dạy thêm năm ${data.year || '…'}`,heading);
     node(doc,'p',[data.facility,data.address,data.hotline].filter(Boolean).join(' · '),root);
     if (data.published_at) node(doc,'p','Cập nhật ngày '+new Date(data.published_at).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}),root);
     table('Môn học và thời lượng', ['Lớp','Môn','Khối','Thời lượng theo tuần'],data.classes.map(c => [
@@ -53,11 +57,9 @@
     const doc = popup.document;
     doc.title = 'Mẫu số 02 - Công khai tuyển sinh MindUp';
     doc.documentElement.lang = 'vi';
-    node(doc,'style','@page{size:A4;margin:16mm}body{font:12pt "Times New Roman",serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:5px;text-align:left}tr{break-inside:avoid}h2,header{text-align:center}h3{break-after:avoid}thead{display:table-header-group}@media print{button{display:none}}',doc.head);
+    node(doc,'style','@page{size:A4;margin:16mm}body{font:12pt "Times New Roman",serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:5px;text-align:left}tr{break-inside:avoid}.disclosure-heading{text-align:center;break-inside:avoid}.disclosure-national-title{font-weight:700;margin:0}.disclosure-motto{display:inline-block;font-weight:700;margin:6px 0 12px;padding-bottom:6px;border-bottom:1px solid currentColor}h3{break-after:avoid}thead{display:table-header-group}@media print{button{display:none}}',doc.head);
     const button = node(doc,'button','In Mẫu số 02',doc.body);
     button.onclick = () => popup.print();
-    node(doc,'header','CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM',doc.body);
-    node(doc,'header','Độc lập - Tự do - Hạnh phúc',doc.body);
     display(node(doc,'main',null,doc.body),data);
   }
 
