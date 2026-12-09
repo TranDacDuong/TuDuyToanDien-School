@@ -1210,8 +1210,8 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 <link rel="stylesheet" href="facility-documents.css?v=20261209">
 <script src="facility-document-templates.js?v=20261209"></script>
 <script src="facility-documents.js?v=20261209"></script>
-<link rel="stylesheet" href="enrollment-disclosure.css?v=20261210-national-heading">
-<script src="enrollment-disclosure.js?v=20261210-national-heading"></script>
+<link rel="stylesheet" href="enrollment-disclosure.css?v=20261210-live">
+<script src="enrollment-disclosure.js?v=20261210-live"></script>
 <script>
 /* ── Helpers ── */
 function getSb(){ return window.sb; }
@@ -2151,10 +2151,16 @@ function renderTeacherGrid(){
       </div>
       <div class="tc-foot">
         <button class="btn-tc-edit" data-permission="system.staff.update" onclick="openEditTeacher('${t.id}')">✏ Sửa</button>
+        ${t.role === 'teacher' && !document.getElementById('facilityDocumentsTab').hidden ? `<button class="btn-tc-edit" type="button" onclick="openTeacherDisclosure('${t.id}')">Mẫu số 02</button>` : ''}
         <button class="btn-tc-down" data-permission="system.staff.update" onclick="downgradeT('${t.id}','${esc(t.full_name||'')}')">↩ Về học sinh</button>
       </div>
     </div>`;
   }).join('');
+}
+
+function openTeacherDisclosure(id){
+  const teacher = _teachers.find(t=>t.id===id && t.role==='teacher');
+  if(teacher) window.EnrollmentDisclosure.editTeacher(teacher.id,teacher.full_name);
 }
 
 function openAddTeacher(){

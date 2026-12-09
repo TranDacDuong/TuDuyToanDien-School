@@ -34,7 +34,8 @@
     node(doc,'p','Độc lập - Tự do - Hạnh phúc',heading).className = 'disclosure-motto';
     node(doc,'h2',`Công khai tuyển sinh dạy thêm năm ${data.year || '…'}`,heading);
     node(doc,'p',[data.facility,data.address,data.hotline].filter(Boolean).join(' · '),root);
-    if (data.published_at) node(doc,'p','Cập nhật ngày '+new Date(data.published_at).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}),root);
+    if (data.published_at) node(doc,'p','Công bố ngày '+new Date(data.published_at).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})
+      + (data.live ? ' · Lịch, mức thu và người dạy được đồng bộ từ MindUp.' : ''),root);
     table('Môn học và thời lượng', ['Lớp','Môn','Khối','Thời lượng theo tuần'],data.classes.map(c => [
       c.name,c.subject,c.grade,c.schedule.length ? `${c.schedule.reduce((sum,s)=>sum+Number(s.minutes||0),0)} phút` : ''
     ]));
@@ -50,9 +51,7 @@
     const source = node(doc,'a','Mẫu số 02 · Quyết định 61/2026/QĐ-UBND',node(doc,'p',null,root));
     source.href = 'https://vanban.hanoi.gov.vn/van-ban-quy-pham-phap-luat/ve-viec-quy-dinh-ve-day-them-hoc-them-tren-dia-ban-thanh-pho-ha-noi-250955';
   }
-  function print(data) {
-    const popup = window.open('', '_blank');
-    if (!popup) throw new Error('Hãy cho phép mở cửa sổ in.');
+  function print(popup,data) {
     popup.opener = null;
     const doc = popup.document;
     doc.title = 'Mẫu số 02 - Công khai tuyển sinh MindUp';
@@ -63,14 +62,89 @@
     display(node(doc,'main',null,doc.body),data);
   }
 
-  async function initPublic() {
+  function initPublic() {
     const root = document.getElementById('publicEnrollmentDisclosure');
     if (!root) return;
-    const {data,error} = await window.sb.rpc('get_public_enrollment_disclosure');
-    if (!error && data) {
-      display(root,data);
-      root.hidden = false;
+    let previous;
+    let busy = false;
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const {data,error} = await window.sb.rpc('get_public_enrollment_disclosure');
+        if (error) throw error;
+        const content = JSON.stringify(data);
+        if (content === previous) return;
+        if (data) display(root,data);
+        else root.replaceChildren();
+        root.hidden = !data;
+        previous = content;
+      } catch (error) { console.warn('Không tải được thông tin tuyển sinh:',error.message); }
+      finally { busy = false; }
     }
+    void refresh();
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('focus',refresh);
+    setInterval(refresh,60000);
+  }
+
+  async function rpc(name,args) {
+    const {data,error} = await window.sb.rpc(name,args);
+    if (error) throw error;
+    return data;
+  }
+
+  function input(parent,label,value,onInput) {
+    const wrap = node(document,'label',label,parent);
+    const item = node(document,'input',null,wrap);
+    item.maxLength = 220;
+    item.value = value || '';
+    item.oninput = () => onInput(item.value);
+  }
+
+  function editTeacher(id,name) {
+    if (document.querySelector('#enrollmentTeacherDialog')) return;
+    const dialog = node(document,'dialog',null,document.body);
+    dialog.id = 'enrollmentTeacherDialog';
+    dialog.className = 'enrollment-disclosure';
+    node(document,'h2','Thông tin công khai của người dạy',dialog);
+    node(document,'p',name,dialog);
+    const status = node(document,'p','Đang tải…',dialog);
+    status.setAttribute('role','status');
+    const form = node(document,'form',null,dialog);
+    form.onsubmit = event => event.preventDefault();
+    const editor = node(document,'fieldset',null,form);
+    editor.className = 'disclosure-fields';
+    const actions = node(document,'div',null,dialog);
+    actions.className = 'disclosure-actions';
+    const save = node(document,'button','Lưu thông tin công khai',actions);
+    save.type = 'button';
+    save.disabled = true;
+    const close = node(document,'button','Đóng',actions);
+    close.type = 'button';
+    close.onclick = () => dialog.close();
+    dialog.addEventListener('close',()=>dialog.remove());
+    dialog.showModal();
+    void (async()=>{
+      try {
+        const state = await rpc('get_enrollment_disclosure_admin');
+        const profile = {...state.draft.teachers?.[id]};
+        for (const [key,label] of teacherFields) input(editor,label,profile[key],value=>{ profile[key]=value; });
+        status.textContent = 'Thông tin đã lưu có thể xuất hiện trên các lớp đang công khai.';
+        save.disabled = false;
+        save.onclick = async()=>{
+          save.disabled = editor.disabled = true;
+          try {
+            await rpc('save_enrollment_teacher_profile',{p_teacher:id,p_profile:profile,p_revision:state.revision});
+            status.textContent = 'Đã lưu thông tin công khai.';
+            close.focus();
+          } catch (error) {
+            status.textContent = error.message;
+            save.disabled = editor.disabled = false;
+          }
+        };
+      } catch (error) { status.textContent = error.message; }
+    })();
   }
 
   function initAdmin() {
@@ -93,18 +167,6 @@
         status.scrollIntoView({block:'center',behavior:'instant'});
       }
       finally { editor.disabled = false; edit.disabled = false; }
-    }
-    async function rpc(name,args) {
-      const {data,error} = await window.sb.rpc(name,args);
-      if (error) throw error;
-      return data;
-    }
-    function input(parent, label, value, onInput) {
-      const wrap = node(document,'label',label,parent);
-      const item = node(document,'input',null,wrap);
-      item.maxLength = 220;
-      item.value = value || '';
-      item.oninput = () => onInput(item.value);
     }
     function makePreview() {
       const teachers = new Map();
@@ -181,8 +243,14 @@
       button('Công bố',()=>{
         if (confirm('Công bố các lớp đã chọn và thông tin người dạy trên Trang chủ?')) void run(()=>save(true));
       });
-      button('In Mẫu số 02 đã công bố',()=>{
-        try { print(server.published); } catch(error) { status.textContent=error.message; }
+      button('In Mẫu số 02 đã công bố',async()=>{
+        const popup = window.open('', '_blank');
+        if (!popup) { status.textContent = 'Hãy cho phép mở cửa sổ in.'; return; }
+        try {
+          const data = await rpc('get_public_enrollment_disclosure');
+          if (!data) throw new Error('Chưa có bản công bố để in.');
+          print(popup,data);
+        } catch(error) { popup.close(); status.textContent=error.message; }
       }).disabled = !server.published;
       editor.hidden = false;
     }
@@ -193,6 +261,7 @@
       return server.published ? 'Đang chỉnh sửa bản soạn.' : 'Chưa có bản công bố.';
     });
   }
+  window.EnrollmentDisclosure = {editTeacher};
   initAdmin();
-  initPublic().catch(error=>console.warn('Không tải được thông tin tuyển sinh:',error.message));
+  initPublic();
 })();

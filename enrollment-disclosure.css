@@ -13,4 +13,5 @@
 .enrollment-disclosure .disclosure-fields input { display: block; width: 100%; margin-top: 3px; }
 .enrollment-disclosure fieldset { border: 1px solid #cbdbe7; margin: 10px 0; padding: 10px; min-width: 0; }
 .enrollment-disclosure .disclosure-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+#enrollmentTeacherDialog { margin: auto; width: min(640px, calc(100% - 28px)); max-height: 85vh; overflow: auto; border: 1px solid #cbdbe7; border-radius: 12px; padding: 18px; }
 .home-disclosure { grid-column: 1 / -1; background: #fff; color: #18354f; border: 1px solid #cbdbe7; border-radius: 12px; padding: clamp(12px,3vw,24px); }
