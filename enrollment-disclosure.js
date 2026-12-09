@@ -86,7 +86,10 @@
       edit.disabled = true;
       status.textContent = 'Đang xử lý…';
       try { status.textContent = (await operation()) || ''; }
-      catch (error) { status.textContent = error.message || 'Thao tác không thành công.'; }
+      catch (error) {
+        status.textContent = error.message || 'Thao tác không thành công.';
+        status.scrollIntoView({block:'center',behavior:'instant'});
+      }
       finally { editor.disabled = false; edit.disabled = false; }
     }
     async function rpc(name,args) {
@@ -134,6 +137,7 @@
         check.onchange = () => { config.visible = check.checked; };
         label.append(' Hiện trên Trang chủ');
         input(group,'Hình thức dạy',config.format,value=>{ config.format=value; });
+        if (!c.teachers.length) node(document,'p','Chưa phân công người dạy. Vào phần Lớp học để cập nhật trước khi công bố lớp này.',group);
       }
       node(document,'h3','Thông tin người dạy',editor);
       const people = new Map(server.classes.flatMap(c=>c.teachers.map(t=>[t.id,t.name])));
@@ -147,6 +151,7 @@
       }
       const actions = node(document,'div',null,editor);
       actions.className = 'disclosure-actions';
+      actions.before(status);
       function button(text, action) {
         const btn = node(document,'button',text,actions);
         btn.type = 'button';
@@ -155,7 +160,16 @@
         return btn;
       }
       async function save(publish) {
-        server = await rpc('save_enrollment_disclosure',{p_draft:draft,p_revision:server.revision,p_publish:publish});
+        const hotline = String(draft.hotline ?? '').trim().replace(/\./g,' ');
+        if (publish) {
+          const selected = server.classes.filter(c=>draft.classes[c.id]?.visible);
+          if (!selected.length) throw new Error('Chọn ít nhất một lớp để công bố.');
+          const missingTeachers = selected.filter(c=>!c.teachers.length);
+          if (missingTeachers.length) {
+            throw new Error('Chưa công bố. Các lớp chưa có người dạy: '+missingTeachers.map(c=>c.name).join('; ')+'. Cập nhật phân công trong Lớp học hoặc tắt các lớp này.');
+          }
+        }
+        server = await rpc('save_enrollment_disclosure',{p_draft:{...draft,hotline},p_revision:server.revision,p_publish:publish});
         render();
         if (publish) display(preview,server.published);
         return publish ? 'Đã công bố trên Trang chủ.' : 'Đã lưu bản soạn.';
