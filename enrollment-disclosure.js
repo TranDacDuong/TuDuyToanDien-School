@@ -1,0 +1,182 @@
+(() => {
+  const currency = new Intl.NumberFormat('vi-VN');
+  const units = { per_session: 'buổi', per_month: 'tháng', per_course: 'khóa' };
+  const weekdays = ['', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+  const teacherFields = [
+    ['name','Họ và tên'], ['qualification','Trình độ chuyên môn'], ['specialty','Chuyên ngành đào tạo'],
+    ['workplace','Đơn vị công tác'], ['note','Ghi chú công khai']
+  ];
+  function node(doc, tag, content, parent) {
+    const element = doc.createElement(tag);
+    if (content != null) element.textContent = content;
+    if (parent) parent.append(element);
+    return element;
+  }
+  function display(root, data) {
+    const doc = root.ownerDocument;
+    root.replaceChildren();
+    function table(title, headings, rows) {
+      node(doc,'h3',title,root);
+      const scroll = node(doc,'div',null,root);
+      scroll.className = 'disclosure-table';
+      const grid = node(doc,'table',null,scroll);
+      const header = node(doc,'tr',null,node(doc,'thead',null,grid));
+      headings.forEach(title => { node(doc,'th',title,header).scope = 'col'; });
+      const body = node(doc,'tbody',null,grid);
+      for (const row of rows) {
+        const tr = node(doc,'tr',null,body);
+        row.forEach(cell => node(doc,'td',cell,tr));
+      }
+    }
+    node(doc,'h2',`Công khai tuyển sinh dạy thêm năm ${data.year || '…'}`,root);
+    node(doc,'p',[data.facility,data.address,data.hotline].filter(Boolean).join(' · '),root);
+    if (data.published_at) node(doc,'p','Cập nhật ngày '+new Date(data.published_at).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}),root);
+    table('Môn học và thời lượng', ['Lớp','Môn','Khối','Thời lượng theo tuần'],data.classes.map(c => [
+      c.name,c.subject,c.grade,c.schedule.length ? `${c.schedule.reduce((sum,s)=>sum+Number(s.minutes||0),0)} phút` : ''
+    ]));
+    table('Thời khóa biểu', ['Lớp','Hình thức','Thứ, giờ và phòng','Người dạy'],data.classes.map(c => [
+      c.name,c.format,c.schedule.map(s=>[weekdays[s.weekday],`${s.start}–${s.end}`,s.room].filter(Boolean).join(' ')).join(' · '),c.teachers.join(', ')
+    ]));
+    table('Danh sách người dạy thêm',['STT',...teacherFields.map(([,label])=>label)],data.teachers.map((t,i)=>[
+      i+1,...teacherFields.map(([key])=>t[key])
+    ]));
+    table('Mức thu tiền học thêm',['Lớp','Đơn giá và đơn vị tính'],data.classes.map(c=>[
+      c.name,c.fee == null || !units[c.unit] ? '' : `${currency.format(c.fee)} đ/${units[c.unit]}`
+    ]));
+    const source = node(doc,'a','Mẫu số 02 · Quyết định 61/2026/QĐ-UBND',node(doc,'p',null,root));
+    source.href = 'https://vanban.hanoi.gov.vn/van-ban-quy-pham-phap-luat/ve-viec-quy-dinh-ve-day-them-hoc-them-tren-dia-ban-thanh-pho-ha-noi-250955';
+  }
+  function print(data) {
+    const popup = window.open('', '_blank');
+    if (!popup) throw new Error('Hãy cho phép mở cửa sổ in.');
+    popup.opener = null;
+    const doc = popup.document;
+    doc.title = 'Mẫu số 02 - Công khai tuyển sinh MindUp';
+    doc.documentElement.lang = 'vi';
+    node(doc,'style','@page{size:A4;margin:16mm}body{font:12pt "Times New Roman",serif}table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:5px;text-align:left}tr{break-inside:avoid}h2,header{text-align:center}h3{break-after:avoid}thead{display:table-header-group}@media print{button{display:none}}',doc.head);
+    const button = node(doc,'button','In Mẫu số 02',doc.body);
+    button.onclick = () => popup.print();
+    node(doc,'header','CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM',doc.body);
+    node(doc,'header','Độc lập - Tự do - Hạnh phúc',doc.body);
+    display(node(doc,'main',null,doc.body),data);
+  }
+
+  async function initPublic() {
+    const root = document.getElementById('publicEnrollmentDisclosure');
+    if (!root) return;
+    const {data,error} = await window.sb.rpc('get_public_enrollment_disclosure');
+    if (!error && data) {
+      display(root,data);
+      root.hidden = false;
+    }
+  }
+
+  function initAdmin() {
+    const root = document.getElementById('enrollmentDisclosureAdmin');
+    if (!root) return;
+    const editor = root.querySelector('[data-disclosure-editor]');
+    const status = root.querySelector('[role=status]');
+    const preview = root.querySelector('[data-disclosure-preview]');
+    const edit = root.querySelector('[data-disclosure-load]');
+    let server;
+    let draft;
+    async function run(operation) {
+      // Disable the editor during a request so the response cannot overwrite newer input.
+      editor.disabled = true;
+      edit.disabled = true;
+      status.textContent = 'Đang xử lý…';
+      try { status.textContent = (await operation()) || ''; }
+      catch (error) { status.textContent = error.message || 'Thao tác không thành công.'; }
+      finally { editor.disabled = false; edit.disabled = false; }
+    }
+    async function rpc(name,args) {
+      const {data,error} = await window.sb.rpc(name,args);
+      if (error) throw error;
+      return data;
+    }
+    function input(parent, label, value, onInput) {
+      const wrap = node(document,'label',label,parent);
+      const item = node(document,'input',null,wrap);
+      item.maxLength = 220;
+      item.value = value || '';
+      item.oninput = () => onInput(item.value);
+    }
+    function makePreview() {
+      const teachers = new Map();
+      const classes = server.classes.filter(c=>draft.classes[c.id]?.visible).map(c => ({
+        ...c, format:draft.classes[c.id].format, teachers:c.teachers.map(t=>{
+          const profile = draft.teachers[t.id] || {};
+          teachers.set(t.id,profile);
+          return profile.name || '…';
+        })
+      }));
+      display(preview,{...draft,classes,teachers:[...teachers.values()]});
+    }
+    function render() {
+      editor.replaceChildren();
+      draft = {facility:'',address:'Số 25 phố Chùa Quỳnh, phường Bạch Mai, Hà Nội',hotline:'',
+        year:new Intl.DateTimeFormat('en',{year:'numeric',timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
+        classes:{},teachers:{},...server.draft};
+      const info = node(document,'div',null,editor);
+      info.className = 'disclosure-fields';
+      for (const [key,label] of [['facility','Tên cơ sở theo đăng ký'],['address','Địa chỉ'],['hotline','Điện thoại cơ sở'],['year','Năm tuyển sinh']]) {
+        input(info,label,draft[key],value=>{ draft[key]=value; });
+      }
+      node(document,'h3','Lớp tuyển sinh',editor);
+      for (const c of server.classes) {
+        const config = draft.classes[c.id] ||= {visible:false,format:''};
+        const group = node(document,'fieldset',null,editor);
+        node(document,'legend',c.name,group);
+        const label = node(document,'label',null,group);
+        const check = node(document,'input',null,label);
+        check.type = 'checkbox';
+        check.checked = config.visible;
+        check.onchange = () => { config.visible = check.checked; };
+        label.append(' Hiện trên Trang chủ');
+        input(group,'Hình thức dạy',config.format,value=>{ config.format=value; });
+      }
+      node(document,'h3','Thông tin người dạy',editor);
+      const people = new Map(server.classes.flatMap(c=>c.teachers.map(t=>[t.id,t.name])));
+      for (const [id,name] of people) {
+        const profile = draft.teachers[id] ||= {};
+        const group = node(document,'fieldset',null,editor);
+        node(document,'legend',name,group);
+        const fields = node(document,'div',null,group);
+        fields.className = 'disclosure-fields';
+        for (const [key,label] of teacherFields) input(fields,label,profile[key],value=>{ profile[key]=value; });
+      }
+      const actions = node(document,'div',null,editor);
+      actions.className = 'disclosure-actions';
+      function button(text, action) {
+        const btn = node(document,'button',text,actions);
+        btn.type = 'button';
+        btn.className = 'btn btn-outline';
+        btn.onclick = action;
+        return btn;
+      }
+      async function save(publish) {
+        server = await rpc('save_enrollment_disclosure',{p_draft:draft,p_revision:server.revision,p_publish:publish});
+        render();
+        if (publish) display(preview,server.published);
+        return publish ? 'Đã công bố trên Trang chủ.' : 'Đã lưu bản soạn.';
+      }
+      button('Lưu bản soạn',()=>run(()=>save(false)));
+      button('Xem trước',makePreview);
+      button('Công bố',()=>{
+        if (confirm('Công bố các lớp đã chọn và thông tin người dạy trên Trang chủ?')) void run(()=>save(true));
+      });
+      button('In Mẫu số 02 đã công bố',()=>{
+        try { print(server.published); } catch(error) { status.textContent=error.message; }
+      }).disabled = !server.published;
+      editor.hidden = false;
+    }
+    edit.onclick = () => run(async()=>{
+      server = await rpc('get_enrollment_disclosure_admin');
+      render();
+      preview.replaceChildren();
+      return server.published ? 'Đang chỉnh sửa bản soạn.' : 'Chưa có bản công bố.';
+    });
+  }
+  initAdmin();
+  initPublic().catch(error=>console.warn('Không tải được thông tin tuyển sinh:',error.message));
+})();

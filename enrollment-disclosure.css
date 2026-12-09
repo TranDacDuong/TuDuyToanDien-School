@@ -1,0 +1,12 @@
+.enrollment-disclosure { margin: 20px 0; min-width: 0; }
+.enrollment-disclosure[hidden] { display: none; }
+.enrollment-disclosure h3 { margin: 18px 0 6px; }
+.enrollment-disclosure .disclosure-table { overflow-x: auto; }
+.enrollment-disclosure table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.enrollment-disclosure th, .enrollment-disclosure td { border: 1px solid #cbdbe7; padding: 7px; text-align: left; vertical-align: top; }
+.enrollment-disclosure th { background: #eaf3fa; }
+.enrollment-disclosure .disclosure-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,200px),1fr)); gap: 8px; }
+.enrollment-disclosure .disclosure-fields input { display: block; width: 100%; margin-top: 3px; }
+.enrollment-disclosure fieldset { border: 1px solid #cbdbe7; margin: 10px 0; padding: 10px; min-width: 0; }
+.enrollment-disclosure .disclosure-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.home-disclosure { grid-column: 1 / -1; background: #fff; color: #18354f; border: 1px solid #cbdbe7; border-radius: 12px; padding: clamp(12px,3vw,24px); }

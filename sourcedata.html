@@ -500,7 +500,16 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 </div>
 
 <div id="facilityDocuments" class="panel">
-  <div class="panel-body" id="facilityDocumentsApp"></div>
+  <div class="panel-body">
+    <section class="enrollment-disclosure" id="enrollmentDisclosureAdmin">
+      <h2>Công khai tuyển sinh · Mẫu số 02</h2>
+      <button type="button" class="btn btn-outline" data-disclosure-load>Mở bản soạn</button>
+      <p role="status"></p>
+      <fieldset data-disclosure-editor hidden></fieldset>
+      <div data-disclosure-preview></div>
+    </section>
+    <div id="facilityDocumentsApp"></div>
+  </div>
 </div>
 <div id="operationalErrors" class="panel">
   <div class="table-card" style="padding:16px">
@@ -1201,6 +1210,8 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 <link rel="stylesheet" href="facility-documents.css?v=20261209">
 <script src="facility-document-templates.js?v=20261209"></script>
 <script src="facility-documents.js?v=20261209"></script>
+<link rel="stylesheet" href="enrollment-disclosure.css?v=20261210">
+<script src="enrollment-disclosure.js?v=20261210"></script>
 <script>
 /* ── Helpers ── */
 function getSb(){ return window.sb; }
