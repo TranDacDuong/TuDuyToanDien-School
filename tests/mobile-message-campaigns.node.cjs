@@ -31,7 +31,9 @@ test('phone can open composer and campaign status from a conversation, without l
   await page.setViewportSize({width,height:844});
   for(const id of ['messageAutomationsEntry','zaloBatchesEntry']){
    const entry=page.locator('#'+id);await entry.waitFor({state:'visible'});
-   const b=await entry.boundingBox();assert.ok(b&&b.x>=0&&b.x+b.width<=width+1&&b.height>=44,JSON.stringify({id,width,b}));
+   const b=await entry.boundingBox();
+   // Chromium may report a 44 CSS pixel target as 43.999998 during a transition.
+   assert.ok(b&&b.x>=0&&b.x+b.width<=width+1&&b.height>=44-0.001,JSON.stringify({id,width,b}));
   }
  }
  await page.getByRole('button',{name:'Trạng thái đợt gửi',exact:true}).click();await page.getByText('62/188 đã gửi',{exact:true}).waitFor();
