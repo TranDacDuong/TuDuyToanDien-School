@@ -4,6 +4,39 @@ const fs=require('node:fs');
 const {PGlite}=require('../services/zalo-bot/node_modules/@electric-sql/pglite');
 const Calculation=require('../tuition-calculation');
 
+test('class detail shows the historical rate for the selected month', () => {
+ const source = fs.readFileSync('class_manage.js', 'utf8');
+ const shell = source.slice(source.indexOf('  function renderShell(){'), source.indexOf('  window.cvSwitchTab'));
+ assert.match(source, /makeup_fee,tuition_history,sessions_per_week/);
+ const body = {};
+ const cls = {
+  tuition_fee: 100000, tuition_type: 'per_session',
+  tuition_history: [
+   { effective_from: '2026-07-01', tuition_fee: 120000, tuition_type: 'per_session' },
+   { effective_from: '2026-10-01', tuition_fee: 100000, tuition_type: 'per_session' }
+  ]
+ };
+ const render = new Function('window', 'document', '_cachedClass', '_currentMonth', `
+  const _role = 'admin', _classId = 'class';
+  const _currentYear = 2026;
+  const todayStr = () => '2026-12-10';
+  const getSchedulesForMonth = () => [];
+  const getMinRoomCapacity = () => 0;
+  const renderScheduleSummary = () => '';
+  const formatTuition = (fee, type) => fee + '/' + type;
+  ${shell}
+  renderShell();
+ `);
+ const window = { TuitionCalculation: Calculation };
+ const document = { getElementById: () => body };
+ render(window, document, cls, 7);
+ assert.match(body.innerHTML, /120000\/per_session/);
+ render(window, document, cls, 9);
+ assert.match(body.innerHTML, /100000\/per_session/);
+ render(window, document, { ...cls, tuition_history: [] }, 7);
+ assert.match(body.innerHTML, /100000\/per_session/);
+});
+
 test('class editor selects historical month and submits the rate separately from metadata',async()=>{
  const {chromium}=require('@playwright/test');
  const browser=await chromium.launch({headless:true,channel:'msedge'});

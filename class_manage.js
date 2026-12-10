@@ -743,7 +743,7 @@
     if(!body) return;
 
     const { data, error } = await sb.from("classes").select([
-      "id,class_name,tuition_fee,tuition_type,makeup_fee,sessions_per_week",
+      "id,class_name,tuition_fee,tuition_type,makeup_fee,tuition_history,sessions_per_week",
       "grades(name),subjects(name)",
       "class_schedules(id,session_no,weekday,start_time,end_time,effective_from,rooms:rooms(room_name,capacity))",
       "students:class_students!fk_class(id,student_id,joined_at,left_at,is_trial,tuition_starts_on,user:users!fk_student(id,full_name,school))"
@@ -782,6 +782,8 @@
     const data  = _cachedClass;
     const role  = _role;
     const today = todayStr();
+    const selectedMonth = _currentYear + "-" + String(_currentMonth + 1).padStart(2, "0");
+    const rate = window.TuitionCalculation.classRateForMonth(data, selectedMonth);
     const activeCount = (data.students||[]).filter(s=>!s.left_at||s.left_at.slice(0,10)>=today).length;
 
     const schThisMonth = getSchedulesForMonth(data.class_schedules||[], _currentMonth, _currentYear);
@@ -811,7 +813,7 @@
             'color:var(--ink-light);margin-bottom:5px">Thông tin lớp</div>'+
             '<div style="margin-bottom:5px">'+scheduleHtml+'</div>'+
             '<div style="font-size:.82rem;color:var(--ink-mid)">'+
-            '💰 '+formatTuition(data.tuition_fee, data.tuition_type)+
+            '💰 '+formatTuition(rate.tuition_fee, rate.tuition_type)+
             ' &nbsp;•&nbsp; 👨‍🎓 '+activeCount+' học sinh'+
             (data.subjects?.name?' &nbsp;•&nbsp; 📚 '+data.subjects.name:'')+
             (data.grades?.name?' &nbsp;•&nbsp; 🏫 Khối '+data.grades.name:'')+
