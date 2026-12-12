@@ -1103,24 +1103,6 @@ Nhập số tiền hoàn lại (>0):`,
   }
 
   /* ─────────────────────────────────────────────
-     LOAD CLASS FILTER
-  ───────────────────────────────────────────── */
-  async function loadClassFilter() {
-    if (!canViewAllTuition()) {
-      syncClassFilterOptions();
-      return;
-    }
-    const sb = getSb();
-    const { data } = await sb
-      .from("classes").select("id, class_name")
-      .eq("hidden", false).order("class_name");
-
-    const sel = document.getElementById("classFilter");
-    sel.innerHTML = `<option value="">Tất cả lớp</option>`;
-    (data || []).forEach(c => sel.appendChild(new Option(c.class_name, c.id)));
-  }
-
-  /* ─────────────────────────────────────────────
      MAIN LOAD
   ───────────────────────────────────────────── */
   window.loadTuition = async function (options = {}) {
@@ -2060,7 +2042,6 @@ Nhập số tiền hoàn lại (>0):`,
   async function init() {
     await loadViewerContext();
     syncToolbarVisibility();
-    await loadClassFilter();
     await loadTuition();
 
     if (new URLSearchParams(location.search).get('show') === 'unmatched'

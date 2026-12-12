@@ -97,11 +97,9 @@
         `)
         .order("session_date", { ascending: false });
 
-      _suppSessions = [];
-      try {
-        const { data: suppData, error: suppErr } = await suppQuery;
+      const supplementarySessions = Promise.resolve(suppQuery).then(({ data: suppData, error: suppErr }) => {
         if (!suppErr && Array.isArray(suppData)) {
-          _suppSessions = suppData.filter(s => {
+          return suppData.filter(s => {
             if (role === "admin" || role === "accountant" || canViewAllClasses()) return true;
             if (role === "teacher" || role === "assistant") {
               return s.teacher_id === uid || (Array.isArray(classIds) && classIds.includes(s.parent_class_id));
@@ -115,9 +113,11 @@
             return false;
           });
         }
-      } catch (suppErr) {
+        return [];
+      }).catch(suppErr => {
         console.warn("Lỗi tải buổi học bổ sung:", suppErr);
-      }
+        return [];
+      });
 
       let classes = [];
       let schedules = [];
@@ -156,6 +156,7 @@
         students = resStudents || [];
       }
 
+      _suppSessions = await supplementarySessions;
       _allClasses = classes;
 
       if(!_allClasses.length && !_suppSessions.length){
@@ -209,8 +210,12 @@
   }
 
   async function loadFilterOptions(sb, role){
-    const { data: staff } = await sb
-      .from("users").select("id,full_name,role").in("role",["teacher","assistant"]).order("full_name");
+    const canUseFilters = role === "admin" || role === "accountant" || canViewAllClasses();
+    const [{ data: staff }, { data: grades }, { data: subjects }] = await Promise.all([
+      sb.from("users").select("id,full_name,role").in("role",["teacher","assistant"]).order("full_name"),
+      canUseFilters ? sb.from("grades").select("id,name").order("name") : {},
+      canUseFilters ? sb.from("subjects").select("id,name,grade_id").order("name") : {},
+    ]);
     _teacherNameMap = {};
     _teacherRoleMap = {};
     (staff||[]).forEach(t => {
@@ -218,12 +223,7 @@
       _teacherRoleMap[t.id] = t.role;
     });
 
-    if(role !== "admin" && role !== "accountant" && !canViewAllClasses()) return;
-
-    const [{ data: grades }, { data: subjects }] = await Promise.all([
-      sb.from("grades").select("id,name").order("name"),
-      sb.from("subjects").select("id,name,grade_id").order("name"),
-    ]);
+    if(!canUseFilters) return;
     _allSubjects = subjects || [];
     const uniqueByName = (items) => {
       const seen = new Set();

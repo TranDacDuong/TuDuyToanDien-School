@@ -72,18 +72,16 @@
       if(window.loadMyClasses) window.loadMyClasses();
 
       if(openClassId && window.openClassView){
-        setTimeout(async () => {
-          window._openingClassFromUrl = true;
-          try {
-            await window.openClassView(openClassId, qs.get("className") || "Chi tiết lớp");
-            if(qs.get("makeup")) await window.MakeupLearning?.open(openClassId);
-            if(openTab === "exams" && window.cvSwitchTab){
-              setTimeout(() => window.cvSwitchTab("exams"), 250);
-            }
-          } finally {
-            window._openingClassFromUrl = false;
+        window._openingClassFromUrl = true;
+        try {
+          await window.openClassView(openClassId, qs.get("className") || "Chi tiết lớp");
+          if(qs.get("makeup")) await window.MakeupLearning?.open(openClassId);
+          if(openTab === "exams"){
+            await window.cvSwitchTab?.("exams");
           }
-        }, 400);
+        } finally {
+          window._openingClassFromUrl = false;
+        }
       }
 
     }catch(e){ console.error(e); }
@@ -100,5 +98,9 @@
     closeBtn.onclick = () => popup.classList.add("hidden");
   }
 
-  init();
+  if(document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    void init();
+  }
 })();

@@ -337,53 +337,30 @@ aside li.active {
 
 /* ── Main — full width vì sidebar overlay ── */
 main { flex: 1; display: flex; flex-direction: column; overflow: hidden; width: 100%; }
-.content { flex: 1; padding: 0; overflow: hidden; }
+.content { flex: 1; padding: 0; overflow: hidden; position: relative; }
 iframe { width: 100%; height: 100%; border: none; background: var(--white); }
-.mindup-entry-splash {
-  position: fixed;
-  inset: 0;
-  z-index: 5000;
-  display: grid;
-  place-items: center;
-  visibility: visible;
+.dashboard-route-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(255,255,255,.96) 0 0, rgba(255,255,255,.86) 22%, rgba(248,251,255,.72) 42%, rgba(244,239,228,.52) 100%),
-    linear-gradient(135deg, rgba(15,60,115,.12), rgba(212,166,58,.14));
-  animation: mindupSplashFade .72s ease-in 1.18s forwards;
+  z-index: 1;
 }
-.mindup-entry-splash-inner {
-  display: grid;
-  place-items: center;
-  gap: 14px;
-  transform-origin: center;
-  animation: mindupSplashLogo .98s cubic-bezier(.18,1.15,.32,1) both, mindupSplashLogoFade .52s ease-in 1.2s forwards;
+.dashboard-route-progress::after {
+  content: "";
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: #2877c7;
+  animation: dashboardRouteProgress 1s ease-in-out infinite;
 }
-.mindup-entry-splash img {
-  width: clamp(98px, 22vw, 168px);
-  height: clamp(98px, 22vw, 168px);
-  object-fit: contain;
-  border-radius: 34px;
-  filter: drop-shadow(0 24px 34px rgba(15,31,61,.22));
+@keyframes dashboardRouteProgress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(286%); }
 }
-.mindup-entry-splash-title {
-  font-family: var(--font-display);
-  font-size: clamp(1.15rem, 4vw, 1.7rem);
-  font-weight: 700;
-  color: var(--navy);
-  letter-spacing: .01em;
-  text-shadow: 0 1px 0 rgba(255,255,255,.8);
-}
-@keyframes mindupSplashLogo {
-  0% { opacity: 0; transform: translateY(16px) scale(.78); filter: blur(5px); }
-  58% { opacity: 1; transform: translateY(0) scale(1.06); filter: blur(0); }
-  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-}
-@keyframes mindupSplashLogoFade {
-  to { opacity: 0; transform: translateY(-6px) scale(.96); filter: blur(3px); }
-}
-@keyframes mindupSplashFade {
-  to { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-route-progress::after { animation: none; width: 100%; }
 }
 @media (min-width: 769px) {
   body.home-sidebar-pinned aside {
@@ -993,13 +970,6 @@ iframe { width: 100%; height: 100%; border: none; background: var(--white); }
 <script src="pwa.js?v=20260721-android-install1" defer></script>
 </head>
 <body>
-<div id="mindupEntrySplash" class="mindup-entry-splash" aria-hidden="true">
-  <div class="mindup-entry-splash-inner">
-    <img src="apple-touch-icon.png" alt="">
-    <div class="mindup-entry-splash-title">MindUp</div>
-  </div>
-</div>
-
 <!-- Vùng trigger ẩn ở cạnh trái -->
 <div id="sidebarTrigger"></div>
 
@@ -1130,7 +1100,8 @@ iframe { width: 100%; height: 100%; border: none; background: var(--white); }
     </div>
   </section>
   <div class="content">
-    <iframe id="contentFrame"></iframe>
+    <div id="dashboardRouteProgress" class="dashboard-route-progress" aria-hidden="true" hidden></div>
+    <iframe id="contentFrame" title="Nội dung MindUp"></iframe>
   </div>
 </main>
 
@@ -1399,19 +1370,6 @@ async function loadRecentMessagesPopup(profile){
   document.getElementById('recentMessageOverlay')?.classList.add('show');
 }
 
-function setupMindupEntrySplash(){
-  const splash = document.getElementById("mindupEntrySplash");
-  if(!splash) return;
-  const removeSplash = () => {
-    splash.classList.add("done");
-    setTimeout(() => splash.remove(), 120);
-  };
-  splash.addEventListener("animationend", (event) => {
-    if(event.animationName === "mindupSplashFade") removeSplash();
-  }, { once: false });
-  setTimeout(removeSplash, 2600);
-}
-setupMindupEntrySplash();
 /* ── Sidebar toggle ── */
 const sidebar  = document.getElementById("sidebar");
 const tab      = document.getElementById("sidebarTab");
@@ -1565,9 +1523,6 @@ async function initDashboard(userOverride = null){
   setupMenu();
   checkProfile(profile);
   loadUserInfo(profile);
-  const canViewOps = ["ops.overview.view", "ops.learning.view", "ops.staff.view"]
-    .some(key => window.AppPermissions?.has?.(key, profile.role === "admin"));
-  if(canViewOps) window.DashboardOps?.loadAdminOps?.();
   loadFriendRequestBadge(user.id);
   loadMessageBadge(user.id);
   subscribeBadgeChanges(user.id);
@@ -1774,6 +1729,10 @@ function updateBadgeElements(ids, count){
     });
 }
 
+const routeProgress = document.getElementById("dashboardRouteProgress");
+let opsRequestedForUser = null;
+let pendingFramePage = "";
+
 function openDashboardPage(page, options = {}){
   const { syncMenu = true, syncMobile = true, updateUrl = true, replaceUrl = false, forceReload = false } = options;
   page = resolveRoleDashboardPage(page);
@@ -1802,18 +1761,31 @@ function openDashboardPage(page, options = {}){
   if(page === "ops-center"){
     opsHub?.classList.add("show");
     contentWrap?.classList.add("hidden");
+    const canViewOps = ["ops.overview.view", "ops.learning.view", "ops.staff.view"]
+      .some(key => window.AppPermissions?.has?.(key, currentDashboardProfile?.role === "admin"));
+    if(canViewOps && opsRequestedForUser !== currentDashboardUser?.id){
+      opsRequestedForUser = currentDashboardUser?.id;
+      void window.DashboardOps?.loadAdminOps?.();
+    }
     closeSidebar();
     return;
   }
   opsHub?.classList.remove("show");
   contentWrap?.classList.remove("hidden");
-  if(!forceReload && getFrameDashboardPage() === page){
+  if(!forceReload && pendingFramePage === page){
+    closeSidebar();
+    return;
+  }
+  if(!forceReload && !pendingFramePage && getFrameDashboardPage() === page){
     if(page === "class.html" && ["admin","teacher","assistant"].includes(currentDashboardProfile?.role || "")){
       contentFrame.contentWindow?.postMessage({ type: "class:open-quick-actions" }, "*");
     }
     closeSidebar();
     return;
   }
+  pendingFramePage = page;
+  routeProgress.hidden = false;
+  contentFrame.setAttribute("aria-busy", "true");
   contentFrame.src = page;
   closeSidebar();
 }
@@ -1893,8 +1865,12 @@ document.getElementById("authModal")?.addEventListener("keydown", (event) => {
 });
 
 contentFrame.addEventListener("load", () => {
+  pendingFramePage = "";
+  routeProgress.hidden = true;
+  contentFrame.removeAttribute("aria-busy");
   const framePage = getFrameDashboardPage();
   if(!framePage) return;
+  if(document.getElementById("opsHub")?.classList.contains("show")) return;
   syncSidebarPin(framePage);
   if(framePage === "class.html" && ["admin","teacher","assistant"].includes(currentDashboardProfile?.role || "")){
     contentFrame.contentWindow?.postMessage({ type: "class:open-quick-actions" }, "*");
