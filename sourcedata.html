@@ -495,10 +495,26 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
   <button class="tab" data-permission="system.logs.view" data-testid="system-tab-logs" onclick="switchTab('adminLogs',this)">📋 Nhật ký vận hành</button>
   <button class="tab" data-permission="system.logs.view" onclick="switchTab('operationalErrors',this)">Lỗi hệ thống</button>
   <button class="tab" id="facilityDocumentsTab" hidden onclick="switchTab('facilityDocuments',this)">Hồ sơ cơ sở</button>
+  <button class="tab" id="rollerDoorTab" hidden onclick="switchTab('rollerDoor',this)">Cửa cuốn</button>
   <button class="tab" data-permission="system.permissions.view" data-testid="system-tab-permissions" onclick="switchTab('permissions',this)">🔐 Phân quyền</button>
   <button class="tab" data-permission="system.appearance.view" data-testid="system-tab-appearance" onclick="switchTab('appearance',this)">🎨 Giao diện</button>
 </div>
 
+<div id="rollerDoor" class="panel">
+  <div class="panel-body">
+    <h2>Cửa cuốn MindUp</h2>
+    <p id="rollerDoorStatus" role="status">Đang kiểm tra kết nối…</p>
+    <p>Chưa xác định vị trí cửa.</p>
+    <div>
+      <button type="button" class="btn btn-outline" data-door-command="open" disabled>Mở</button>
+      <button type="button" class="btn btn-outline" data-door-command="stop" disabled>Dừng</button>
+      <button type="button" class="btn btn-outline" data-door-command="close" disabled>Đóng</button>
+    </div>
+    <p id="rollerDoorFeedback" role="status"></p>
+    <h3>Lệnh gần đây</h3>
+    <ul id="rollerDoorHistory"></ul>
+  </div>
+</div>
 <div id="facilityDocuments" class="panel">
   <div class="panel-body">
     <section class="enrollment-disclosure" id="enrollmentDisclosureAdmin">
@@ -1212,6 +1228,7 @@ tbody td { padding: 10px 14px; vertical-align: middle; }
 <script src="facility-documents.js?v=20261209"></script>
 <link rel="stylesheet" href="enrollment-disclosure.css?v=20261210-live">
 <script src="enrollment-disclosure.js?v=20261210-live"></script>
+<script src="roller-door-admin.js"></script>
 <script>
 /* ── Helpers ── */
 function getSb(){ return window.sb; }
@@ -1226,6 +1243,8 @@ function toast(msg, dur=2000){
 /* ── Tab switch ── */
 function switchTab(id, btn){
   if(id === 'facilityDocuments' && document.getElementById('facilityDocumentsTab').hidden) return;
+  if(id === 'rollerDoor' && document.getElementById('rollerDoorTab').hidden) return;
+  window.RollerDoorAdmin.close();
   const tabPermissions = {
     rooms:'system.rooms.view', grades:'system.grades.view', subjects:'system.subjects.view', topics:'system.topics.view',
     teachers:'system.staff.view', students:'system.students.view', evaluationTemplates:'system.evaluation_templates.view',
@@ -1261,6 +1280,7 @@ function switchTab(id, btn){
   if(id === 'adminLogs') loadAdminLogs();
   if(id === 'operationalErrors') window.SystemOperationalErrors.load();
   if(id === 'facilityDocuments') window.FacilityDocuments.open();
+  if(id === 'rollerDoor') window.RollerDoorAdmin.open();
   if(id === 'appearance') loadSystemTheme();
   if(id === 'evaluationTemplates') loadEvaluationTemplatesAdmin();
   if(id === 'topics') loadTopics();
@@ -2036,6 +2056,7 @@ async function init(){
   const canStudents = window.AppPermissions?.has?.('system.students.view', profile?.role === 'admin');
   const canLogs = window.AppPermissions?.has?.('system.logs.view', profile?.role === 'admin');
   document.getElementById('facilityDocumentsTab').hidden = profile?.role !== 'admin';
+  document.getElementById('rollerDoorTab').hidden = profile?.role !== 'admin';
   if(canGrades || canSubjects || canTopics || canStaff || canStudents){
     try { await loadDropdowns(); } catch (e) { console.error("loadDropdowns error:", e); }
   }
@@ -2067,7 +2088,7 @@ async function init(){
   if(tab){
     const targetBtn = document.querySelector(`.tab[onclick*="'${tab}'"]`);
     const targetPanel = document.getElementById(tab);
-    const allowed = targetBtn && (tab === 'facilityDocuments'
+    const allowed = targetBtn && (tab === 'facilityDocuments' || tab === 'rollerDoor'
       ? !targetBtn.hidden : window.AppPermissions?.has?.(targetBtn.dataset.permission, false));
     if(targetBtn && targetPanel && allowed) switchTab(tab, targetBtn);
     else selectFirstAllowedSystemTab();
