@@ -10,6 +10,18 @@ test('conversation rows cannot shrink and overlap the load-more control', () => 
   assert.match(css, /\.friend-list > \*\s*\{\s*flex-shrink:\s*0;/);
   assert.match(css, /\.friend-list-actions\s*\{\s*padding:\s*0 12px 8px;/);
 });
+test('inbox rows render initials without fetching avatar images', () => {
+  const start = html.indexOf('function renderFriendInitials(');
+  const end = html.indexOf('function renderFriendList(', start);
+  const context = { esc: value => value };
+  vm.createContext(context);
+  vm.runInContext(html.slice(start, end), context);
+  assert.match(context.renderFriendInitials('Phụ huynh Ngô Ánh 0442'), />NÁ<\/span>/);
+  assert.match(context.renderFriendInitials('2236'), />\?<\/span>/);
+  assert.equal((html.match(/\$\{renderFriendInitials\(/g) || []).length, 2);
+  assert.doesNotMatch(html, /<img class="avatar" src="\$\{avatar\}"/);
+  assert.doesNotMatch(html, /<img id="chatAvatar"[^>]*\ssrc=/);
+});
 function element() {
   return { children: [], hidden: true, textContent: '', attrs: {}, classList: { toggle() {} },
     append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; },

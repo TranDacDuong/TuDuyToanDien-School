@@ -41,7 +41,11 @@
   window.refreshMessageWorkspace = function () {
     const avatar = document.getElementById('chatAvatar');
     if (!avatar) return;
-    avatar.src = mediaUrl(activeFriend?.avatar || 'favicon.png');
+    avatar.hidden = !activeFriend;
+    if (activeFriend) {
+      const avatarUrl = mediaUrl(activeFriend.avatar || 'favicon.png');
+      if (avatar.src !== avatarUrl) avatar.src = avatarUrl;
+    }
     const body = document.getElementById('conversationInfoBody');
     if(activeFriend?.isClassGroup){renderedFriend=null;window.ClassGroupChats.info(body);return;}
     if (!activeFriend) {

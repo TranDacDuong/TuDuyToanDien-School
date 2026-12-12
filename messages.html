@@ -694,6 +694,14 @@ aside.panel { border-right: 1px solid #dce1e8; }
 .friend-card.active { background: #e4f0ff; border-color: transparent; }
 .friend-main { min-width: 0; }
 .friend-card .avatar { width: 48px; height: 48px; flex-shrink: 0; }
+.friend-card .friend-initials {
+  display: grid;
+  place-items: center;
+  background: #e7effb;
+  color: #194777;
+  font-weight: 700;
+  font-size: .9rem;
+}
 .friend-card .name { font-size: .9rem; }
 .friend-card .preview { -webkit-line-clamp: 1; color: #65758a; }
 .friend-card .friend-time { font-size: .68rem; }
@@ -727,7 +735,7 @@ aside.panel { border-right: 1px solid #dce1e8; }
 <script src="tuition-notice.js?v=20261130-scheduled-tuition" defer></script>
 <script src="conversation-tuition-actions.js?v=20261130-scheduled-tuition" defer></script>
 <script src="conversation-family-info.js?v=20261017-chat1" defer></script>
-<script src="messages-workspace.js?v=20261113-zalo-name" defer></script>
+<script src="messages-workspace.js?v=20261213-avatar-on-open" defer></script>
 <script src="zalo-send-batches.js?v=20261208-delivery-counts"></script>
 <script src="message-automations-entry.js?v=20261202-mobile-campaigns" defer></script>
 <style>
@@ -797,7 +805,7 @@ aside.panel { border-right: 1px solid #dce1e8; }
       <div class="chat-head">
         <div class="chat-head-bar">
           <button class="chat-back" type="button" onclick="closeMobileConversation()" title="Quay lại" aria-label="Quay lại">←</button>
-          <img id="chatAvatar" class="avatar" src="favicon.png" alt="" onerror="this.onerror=null;this.src='default-avatar.png'">
+          <img id="chatAvatar" class="avatar" hidden alt="" decoding="async" onerror="this.onerror=null;this.src='default-avatar.png'">
           <div class="chat-identity">
             <div id="chatTitle" class="chat-title">Chưa chọn cuộc trò chuyện</div>
             <div id="chatSub" class="chat-sub">Hãy chọn một người ở cột bên trái</div>
@@ -1614,6 +1622,12 @@ async function loadFriendsNow() {
   }
 }
 
+function renderFriendInitials(name) {
+  const words = String(name || "").normalize("NFC").match(/\p{L}+/gu) || [];
+  const initials = words.slice(-2).map(word => Array.from(word)[0]).join("").toLocaleUpperCase("vi");
+  return `<span class="avatar friend-initials" aria-hidden="true">${esc(initials || "?")}</span>`;
+}
+
 function renderFriendList(list) {
   const wrap = document.getElementById("friendList");
   const topActions = document.getElementById("friendListTopActions");
@@ -1631,7 +1645,7 @@ function renderFriendList(list) {
       ? (item.metaName || "Hội thoại MindUp")
       : (item.isFriend ? "Bạn bè" : (item.conversationId ? "Đã nhắn tin" : "Người dùng"));
     const preview = item.preview || (item.isSearchResult ? "Bắt đầu trò chuyện" : "Chưa có tin nhắn nào");
-    const avatar = isMindUpThread ? "favicon.png" : (item.users?.avatar_url || "default-avatar.png");
+    const displayName = item.users?.role === "parent" ? getParentZaloName(item.users) : item.users?.full_name || "Người dùng";
     const roleLabel = isMindUpThread ? "🤖 MindUp" : formatRole(item.users?.role || "");
     const click = isLearning
       ? `openLearningConversation('${escapeJs(item.conversationId)}')`
@@ -1640,11 +1654,11 @@ function renderFriendList(list) {
       : `openConversation('${item.friend_id}', '${escapeJs(item.users?.full_name || "Người dùng")}', '${escapeJs(item.users?.avatar_url || "default-avatar.png")}', '${escapeJs(item.users?.role || "")}')`;
     return `
       <div class="friend-card ${isMindUpThread ? "mindup-pinned" : ""}" id="friend_${item.friend_id}" onclick="${click}">
-        <img class="avatar" src="${avatar}" alt="Avatar" onerror="this.src='default-avatar.png'">
+        ${renderFriendInitials(isMindUpThread ? "Mind Up" : displayName)}
         <div class="friend-main">
           <div class="friend-top">
             ${isMindUpThread ? "" : `<span class="status-dot ${activePresenceIds.has(item.friend_id) ? "online" : ""}"></span>`}
-            <div class="name">${esc(item.users?.role === "parent" ? getParentZaloName(item.users) : item.users?.full_name || "Người dùng")}</div>
+            <div class="name">${esc(displayName)}</div>
             <div class="friend-time">${item.lastActivity ? esc(formatListTime(item.lastActivity)) : ""}</div>
           </div>
           <div class="meta">${esc(roleLabel)} • ${esc(relationLabel)}</div>
@@ -3595,7 +3609,7 @@ const _renderFriendListCore = (list) => {
       : `openConversation('${item.friend_id}', '${escapeJs(rawDisplayName)}', '${escapeJs(avatar)}', '${escapeJs(item.users?.role || '')}')`;
     return `
       <div class="friend-card ${item.unreadCount > 0 ? 'unread' : ''} ${activeFriend?.id === item.friend_id ? 'active' : ''} ${isMindUp || isLearning ? 'mindup-pinned' : ''} ${isOfficialAudience ? 'official-audience' : ''}" id="friend_${item.friend_id}" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="${click}">
-        <img class="avatar" src="${avatar}" alt="Avatar" onerror="this.src='default-avatar.png'">
+        ${renderFriendInitials(isMindUp ? "Mind Up" : rawDisplayName)}
         <div class="friend-main">
           <div class="friend-top">
             ${(!isMindUp && !isLearning) ? `<span class="status-dot ${activePresenceIds.has(item.friend_id) ? 'online' : ''}"></span>` : ''}
