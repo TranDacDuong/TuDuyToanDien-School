@@ -1549,12 +1549,14 @@ function loadUserInfo(profile){
 
 async function logout(){
   dashboardInitGeneration++;
+  delete window.mindupAdminInboxPreview;
   window.StaffMessageDock?.configure(null);
   await sb.auth.signOut();
   window.location.href = "dashboard.html";
 }
 
 function applyGuestMenu(){
+  delete window.mindupAdminInboxPreview;
   window.StaffMessageDock?.configure(null);
   currentDashboardProfile = null;
   document.getElementById("guestAuthBar")?.classList.add("show");

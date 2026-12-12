@@ -1290,6 +1290,28 @@ async function fetchMindUpTeacherConversationItems() {
 }
 
 let friendsLoading = null, friendsReloadPending = false;
+let adminInboxPreviewRequested = false;
+
+function adminInboxSessionCache(rows) {
+  if (currentProfile?.role !== "admin" || isTrayMode || isPopupMode || window.parent === window) return null;
+  try {
+    const parentWindow = window.parent;
+    if (rows) {
+      parentWindow.mindupAdminInboxPreview = {
+        userId: currentUser.id,
+        expires: Date.now() + 90000,
+        rows: structuredClone(rows.slice(0, 30))
+      };
+      return null;
+    }
+    const cached = parentWindow.mindupAdminInboxPreview;
+    if (cached?.userId === currentUser.id && cached.expires > Date.now()) return structuredClone(cached.rows);
+    delete parentWindow.mindupAdminInboxPreview;
+  } catch (_) {
+    // A separately hosted frame still uses the normal inbox data source.
+  }
+  return null;
+}
 function loadFriends() {
   if (friendsLoading) { friendsReloadPending = true; return friendsLoading; }
   friendsLoading = loadFriendsNow().finally(() => {
@@ -1303,6 +1325,36 @@ async function loadFriendsNow() {
   const requestToken = ++friendsLoadToken;
   const wrap = document.getElementById("friendList");
   const topActions = document.getElementById("friendListTopActions");
+  let previewPainted = false;
+  const showPreview = items => {
+    allFriends = items;
+    friendMap = new Map(items.map(item => [item.friend_id, item]));
+    previewPainted = true;
+    renderFriendList(getFilteredFriendList());
+  };
+  if (!adminInboxPreviewRequested && !allFriends.length && currentProfile?.role === "admin"
+      && !isTrayMode && !isPopupMode) {
+    adminInboxPreviewRequested = true;
+    const cached = adminInboxSessionCache();
+    if (cached?.length) {
+      showPreview(cached);
+    } else {
+      void inboxMetadata('list_mindup_admin_inbox_preview', 0).then(({ data, error }) => {
+        if (error || requestToken !== friendsLoadToken || allFriends.length || !data?.length) return;
+        showPreview(data.map(row => makeConversationListItem({
+          id: row.parent_id,
+          full_name: row.parent_name,
+          avatar_url: row.parent_avatar_url,
+          role: "parent"
+        }, {
+          conversationId: row.conversation_id,
+          preview: getMessagePreview(row.last_content || ""),
+          lastActivity: row.last_at,
+          isOfficialMindUpChannel: true,
+        })));
+      }).catch(console.warn);
+    }
+  }
 
   const [{ data: friendships, error: friendshipError }, { data: conversations, error: conversationError }, { data: unreadNotifications }, learningItems, mindUpTeacherItems, parentInboxItems, classGroupItems] = await Promise.all([
     sb
@@ -1328,9 +1380,11 @@ async function loadFriendsNow() {
     fetchMindupParentInboxItems(items => {
       if (requestToken !== friendsLoadToken) return;
       parentInboxById = new Map(items.map(item => [item.friend_id,item]));
-      if (!allFriends.length) {
+      if (!allFriends.length || previewPainted) {
+        if (!items.length && previewPainted) return;
         allFriends = sortConversationsByFamily(items);
         friendMap = new Map(items.map(item => [item.friend_id,item]));
+        previewPainted = false;
         renderFriendList(getFilteredFriendList());
       }
       const selected = items.find(item => item.friend_id === selectedUserFromQuery);
@@ -1499,6 +1553,7 @@ async function loadFriendsNow() {
 
   allFriends = merged;
   friendMap = new Map(merged.map(item => [item.friend_id, item]));
+  adminInboxSessionCache(merged);
   syncActiveConversationProfile();
   reconcileActiveConversationFromInbox();
 

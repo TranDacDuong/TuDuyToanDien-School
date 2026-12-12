@@ -45,6 +45,32 @@ test('overlapping inbox refreshes share one request and schedule one trailing re
   gate.resolve();await first;assert.equal(trailing,1);
 });
 
+test('admin preview memory is limited to the current account and expires',()=>{
+  let now = 1000;
+  const parent = {};
+  const ctx = {
+    Date: {now: () => now}, structuredClone, window: {parent},
+    currentProfile: {role: 'admin'}, currentUser: {id: 'admin-1'}, isTrayMode: false, isPopupMode: false,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(between('function adminInboxSessionCache(', 'function loadFriends()'), ctx);
+  const rows = Array.from({length: 32}, (_, id) => ({friend_id: id}));
+  ctx.adminInboxSessionCache(rows);
+  const cached = ctx.adminInboxSessionCache();
+  assert.equal(cached.length, 30);
+  cached[0].friend_id = 'changed';
+  assert.equal(ctx.adminInboxSessionCache()[0].friend_id, 0);
+  ctx.currentProfile.role = 'teacher';
+  assert.equal(ctx.adminInboxSessionCache(), null);
+  ctx.currentProfile.role = 'admin';
+  ctx.currentUser.id = 'admin-2';
+  assert.equal(ctx.adminInboxSessionCache(), null);
+  assert.equal(parent.mindupAdminInboxPreview, undefined);
+  ctx.adminInboxSessionCache(rows);
+  now += 90000;
+  assert.equal(ctx.adminInboxSessionCache(), null);
+});
+
 test('unreadable sender profiles do not trigger an infinite render/fetch loop',async()=>{
   const gate=deferred();let queries=0,renders=0;
   const ctx={Date,console,activeFriend:{id:'parent'},currentConversationId:'conversation',
