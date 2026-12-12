@@ -1057,7 +1057,6 @@ async function fetchUsersByIds(userIds) {
     .in("id", ids);
 
   if (error) throw error;
-  await prefetchUserContextProfiles(data || []);
   return new Map((data || []).map(user => [user.id, user]));
 }
 
@@ -1205,7 +1204,14 @@ async function fetchMindupParentInboxItems(onCore) {
     parentInboxById = new Map();
     return [];
   }
-  const { data, error } = await sb.rpc('list_mindup_parent_inbox');
+  const coreRequest = inboxMetadata('list_mindup_parent_inbox', 0);
+  const detailsRequest = Promise.all([
+    inboxMetadata('list_mindup_parent_zalo_aliases'),
+    inboxMetadata('list_mindup_parent_reply_priority', 0),
+    inboxMetadata('list_zalo_contact_profiles'),
+    currentProfile?.role === 'admin' ? inboxMetadata('list_zalo_external_inbox', 0) : Promise.resolve({data:[]})
+  ]);
+  const { data, error } = await coreRequest;
   if (error) {
     console.warn('Could not load MindUp parent inbox', error);
     window.parentPriorityLoadFailed = true;
@@ -1223,12 +1229,7 @@ async function fetchMindupParentInboxItems(onCore) {
       unreadCount:cached?.unreadCount, waitingReply:priority?.waiting_reply, lastParentAt:priority?.last_parent_at});
   });
   onCore?.(coreItems);
-  const [{data:aliasRows}, {data:priorityRows,error:priorityError}, profileResult, external] = await Promise.all([
-    inboxMetadata('list_mindup_parent_zalo_aliases'),
-    inboxMetadata('list_mindup_parent_reply_priority', 0),
-    inboxMetadata('list_zalo_contact_profiles'),
-    currentProfile?.role === 'admin' ? sb.rpc('list_zalo_external_inbox') : Promise.resolve({data:[]})
-  ]);
+  const [{data:aliasRows}, {data:priorityRows,error:priorityError}, profileResult, external] = await detailsRequest;
   window.parentPriorityLoadFailed = !!priorityError;
   if (!priorityError) {
     window.parentPriorityAvailable = true;

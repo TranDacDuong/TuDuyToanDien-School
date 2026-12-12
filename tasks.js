@@ -1343,25 +1343,13 @@
     }
     mergeUsers(rpcRes.data);
 
-    const staffRes = await sb.from("users")
-      .select("id,full_name,email,role")
-      .in("role", ["admin", "teacher", "assistant"])
-      .order("full_name");
-    if (staffRes.error) loadErrors.push({ source: "users:internal_roles", error: staffRes.error });
-    mergeUsers(staffRes.data);
-
-    const allStaffRes = await sb.from("users")
-      .select("id,full_name,email,role")
-      .order("full_name");
-    if (allStaffRes.error) loadErrors.push({ source: "users:all_staff", error: allStaffRes.error });
-    mergeUsers(allStaffRes.data);
-
-    if (!userMap.size) {
-      const allRes = await sb.from("users")
+    if (rpcRes.error || !rpcRes.data?.length) {
+      const staffRes = await sb.from("users")
         .select("id,full_name,email,role")
+        .in("role", [...INTERNAL_ROLES])
         .order("full_name");
-      if (allRes.error) loadErrors.push({ source: "users:all", error: allRes.error });
-      mergeUsers(allRes.data);
+      if (staffRes.error) loadErrors.push({ source: "users:internal_roles", error: staffRes.error });
+      mergeUsers(staffRes.data);
     }
 
     if (!userMap.size) {
@@ -1588,6 +1576,10 @@
   }
 
   async function loadTasks({ refresh = false } = {}) {
+    const supportingData = Promise.allSettled([
+      canViewStaffTasks() || canManageTasks() ? loadInternalUsers() : null,
+      loadTaskTemplates(),
+    ]);
     E.list.innerHTML = '<div class="task-empty">Đang tổng hợp công việc...</div>';
     try { await sb.rpc("sync_facebook_fanpage_weekly_tasks"); } catch (_) {}
     if (S.profile?.role) {
@@ -1630,12 +1622,16 @@
       && INTERNAL_ROLES.has(item.assignee?.role || S.profile?.role)
       && !isDeprecatedSocialTask(item)
     );
-    await enrichTaskResultNotes(assignments);
-    const scheduleFallbacks = (await loadScheduleFallbackTasks(assignments)).filter(item => !isDeprecatedSocialTask(item));
+    const [fallbacks] = await Promise.all([
+      loadScheduleFallbackTasks(assignments),
+      enrichTaskResultNotes(assignments),
+    ]);
+    const scheduleFallbacks = fallbacks.filter(item => !isDeprecatedSocialTask(item));
     S.assignments = [...assignments, ...scheduleFallbacks].filter(item => !isDeprecatedSocialTask(item));
-    if (canViewStaffTasks() || canManageTasks()) await loadInternalUsers();
-    await loadTaskTemplates();
-    await enrichTaskProgress(S.assignments);
+    const [, supportingResults] = await Promise.all([enrichTaskProgress(S.assignments), supportingData]);
+    for (const result of supportingResults) {
+      if (result.status === "rejected") console.warn("Task supporting data:", result.reason);
+    }
     await syncProgressCompletedAssignments();
     render();
   }
@@ -2604,11 +2600,8 @@
     if (E.attendanceAdminDate) E.attendanceAdminDate.value = S.attendanceAdminDate;
     byId("taskGreeting").textContent = `${profile.full_name || "Bạn"}, đây là các việc cần chú ý hôm nay.`;
     byId("taskCreateButton").style.display = canCreateTasks() && canAssignTasks() ? "grid" : "none";
-    if (canViewStaffTasks() || canManageTasks()) await loadInternalUsers();
-    renderStaffFilter();
     bindEvents();
-    await loadStaffAttendance();
-    await loadTasks();
+    await Promise.all([loadStaffAttendance(), loadTasks()]);
     window.MindupLiveUI?.watchTable?.("task_assignments", () => loadTasks());
     window.MindupLiveUI?.watchTable?.("staff_attendance_logs", () => loadStaffAttendance());
   }

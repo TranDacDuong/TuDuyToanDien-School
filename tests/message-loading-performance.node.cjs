@@ -16,11 +16,11 @@ test('scoped inbox paints before metadata; supplemental requests run together an
     sb:{rpc:name=>{calls.push(name);const gate=deferred();gates.set(name,gate);return gate.promise;}}};
   vm.createContext(ctx);vm.runInContext(between('const inboxMetadataRequests','async function fetchLearningConversationItems'),ctx);
   const request=ctx.fetchMindupParentInboxItems(items=>{painted=items;});
+  assert.deepEqual(calls,['list_mindup_parent_inbox','list_mindup_parent_zalo_aliases','list_mindup_parent_reply_priority','list_zalo_contact_profiles','list_zalo_external_inbox']);
   gates.get('list_mindup_parent_inbox').resolve({data:[{parent_id:'parent',parent_name:'Parent',conversation_id:'conversation',children:[{id:'child',name:'Child'}],last_content:'Hello'}]});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(painted[0].conversationId,'conversation');
   assert.equal(painted[0].children[0].id,'child');
-  assert.deepEqual(calls,['list_mindup_parent_inbox','list_mindup_parent_zalo_aliases','list_mindup_parent_reply_priority','list_zalo_contact_profiles','list_zalo_external_inbox']);
   gates.get('list_mindup_parent_zalo_aliases').resolve({data:[{parent_id:'parent',zalo_alias:'Nickname'}]});
   gates.get('list_mindup_parent_reply_priority').resolve({data:[{parent_id:'parent',waiting_reply:true}]});
   gates.get('list_zalo_contact_profiles').resolve({data:[]});
