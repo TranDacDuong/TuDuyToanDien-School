@@ -1333,6 +1333,7 @@ Nhập số tiền hoàn lại (>0):`,
         suppCount:        r.suppCount || 0,
         suppTotalFee:     r.suppTotalFee || 0,
         attendanceDetails: r.attendanceDetails || [],
+        billableDates: r.billableDates || [],
         billableSessions: r.billableSessions,
         firstRegularOn: r.firstRegularOn,
         feePerSession:    r.feePerSession,
@@ -1827,7 +1828,7 @@ Nhập số tiền hoàn lại (>0):`,
               ${g.classes.map(c => `
                 <tr>
                   <td><b>${c.className}</b></td>
-                  <td>${c.scheduleLabel || "—"}</td>
+                  <td>${c.scheduleLabel || "—"}${!payment?.locked_at && c.billableDates?.length ? `<br>Ngày tính phí: ${c.billableDates.map(formatAttendanceShortDate).join(", ")}` : ""}</td>
                   <td>Có mặt: ${c.present}<br>Vắng: ${c.absent}<br>Học bù: ${c.makeup}${c.trialCount ? `<br>Học thử (0đ): ${c.trialCount}` : ""}</td>
                   <td>${tuitionLabel[c.tuitionType] || c.tuitionType}${c.noteCalc ? `<br><span style="color:#64748b">${c.noteCalc}</span>` : ""}</td>
                   <td style="text-align:right;font-weight:700">${fmt(c.amount)}đ</td>

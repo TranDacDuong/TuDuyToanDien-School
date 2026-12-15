@@ -45,6 +45,36 @@ test('one default present session preserves all planned sessions; no present ses
   assert.equal(Calculation.buildRowsForMonth({ ...input, billingMode: 'actual' })[0].amount, 400000);
 });
 
+test('confirmed attendance between enrollment periods is billed once and appears on the statement', () => {
+  const payload = fixture();
+  const context = payload.statement_context;
+  payload.month = '2026-12';
+  const debt = { month: '2026-12-01', remaining: 780000 };
+  context.classes[0].tuition_fee = 120000;
+  context.classes[0].class_schedules = [1, 5].map((weekday, i) => ({
+    id: i + 1, weekday, session_no: i + 1, start_time: '18:00', end_time: '19:30'
+  }));
+  context.classStudents = [
+    { student_id: 'student', class_id: 'class', joined_at: '2026-11-01', left_at: '2026-12-02' },
+    { student_id: 'student', class_id: 'class', joined_at: '2026-12-14' },
+  ];
+  context.attData = ['06', '07', '13', '14'].map(day => ({
+    student_id: 'student', class_id: 'class', date: '2026-12-' + day, schedule_id: 1, status: 'present', status_overridden: true
+  }));
+  context.attData.push({ ...context.attData[0], date: '2026-12-08', status_overridden: false },
+    { ...context.attData[0], date: '2026-12-09', status: 'trial' },
+    { ...context.attData[0], date: '2026-12-10', status: 'absent' });
+  context.payments = [];
+  const row = Calculation.buildRowsForMonth({ ...context, ym: payload.month, billingMode: 'scheduled', payments: {} })[0];
+  assert.equal(row.scheduledSessions, 5);
+  assert.equal(row.billableSessions, 8);
+  assert.equal(row.amount, 960000);
+  assert.deepEqual(row.billableDates.map(date => date.slice(-2)), ['06', '07', '13', '14', '18', '21', '25', '28']);
+  const lines = Media.summaryLines(payload, { id: 'student', debts: [debt] });
+  assert.ok(lines.some(line => line.text?.startsWith('8 buổi tính phí')));
+  assert.ok(lines.some(line => line.text?.includes('06/12, 07/12, 13/12, 14/12')));
+});
+
 test('one tuition image embeds QR and separates carried credit from cash already paid', async () => {
   const payload = fixture();
   const calls = [];
@@ -125,6 +155,15 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
   assert.equal((await db.query("SELECT scheduled_tuition_components($1,'2026-10-01') c", [student])).rows[0].c[0].amount, 500000);
   await db.query("INSERT INTO attendance SELECT $1,$2,date,'absent',1 FROM unnest(ARRAY['2026-10-17','2026-10-24','2026-10-31']::date[]) date", [student, cls]);
   assert.equal((await db.query("SELECT scheduled_tuition_components($1,'2026-10-01') c", [student])).rows[0].c[0].amount, 0);
+  await db.exec(`
+    ALTER TABLE attendance ADD status_overridden boolean DEFAULT false;
+    CREATE FUNCTION class_tuition_rate(uuid,date,uuid) RETURNS jsonb LANGUAGE sql AS $$
+      SELECT jsonb_build_object('tuition_type',tuition_type,'tuition_fee',tuition_fee) FROM classes WHERE id=$1
+    $$;
+  `);
+  await db.exec(await fs.readFile('SQL bill confirmed off-schedule attendance.sql', 'utf8'));
+  await db.query("INSERT INTO attendance VALUES($1,$2,'2026-10-13','present',9,true),($1,$2,'2026-10-13','present',null,true),($1,$2,'2026-10-14','present',9,false)", [student, cls]);
+  assert.equal((await db.query("SELECT scheduled_tuition_components($1,'2026-10-01') c", [student])).rows[0].c[0].amount, 100000);
   await db.query("UPDATE class_students SET joined_at=date_trunc('month',now()) WHERE student_id=$1", [student]);
   await db.query(`INSERT INTO tuition_payments(student_id,month,amount_due,amount_paid,note)
     VALUES($1,date_trunc('month',now()),1,123456,'manual credit')`, [student]);
@@ -133,6 +172,7 @@ test('database scheduled basis agrees with timetable and preserves payments, cre
     assert.equal((await db.query("SELECT amount_due FROM tuition_payments")).rows[0].amount_due, '1');
     await db.exec(calculation.replace("date '2026-12-01'", "date '2000-01-01'"));
     await db.exec(await fs.readFile('SQL scheduled tuition presence gate.sql', 'utf8'));
+    await db.exec(await fs.readFile('SQL bill confirmed off-schedule attendance.sql', 'utf8'));
     await db.exec("SELECT refresh_scheduled_tuition(NULL,date_trunc('month',now())::date)");
   }
   const payment = (await db.query("SELECT * FROM tuition_payments")).rows[0];

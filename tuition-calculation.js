@@ -263,13 +263,20 @@
         );
         return actualStatus === "present" || actualStatus === "makeup" || actualStatus === "trial" || isTrial;
       });
+      const scheduled = billingMode === "scheduled";
       const occurrenceKeys = new Set(activeOccurrences.map(item => `${item.date}_${item.schedule_id || 0}`));
-      (attRowsByStudentClass[`${cs.student_id}_${cs.class_id}`] || []).forEach(row => {
+      const attendanceRows = attRowsByStudentClass[`${cs.student_id}_${cs.class_id}`] || [];
+      const specificConfirmedDates = new Set(attendanceRows.filter(row =>
+        Number(row.schedule_id) && row.status_overridden === true && row.status === "present"
+      ).map(row => row.date));
+      attendanceRows.forEach(row => {
         const date = String(row.date || "").slice(0, 10);
         const status = row.status || "";
         const scheduleId = Number(row.schedule_id || 0);
         const key = `${date}_${scheduleId}`;
-        if (!date || occurrenceKeys.has(key) || date > left) return;
+        const confirmedPresent = scheduled && row.status_overridden === true && status === "present";
+        if (!date || occurrenceKeys.has(key) || (date > left && !confirmedPresent)) return;
+        if (scheduled && !scheduleId && (specificConfirmedDates.has(date) || activeOccurrences.some(item => item.date === date))) return;
         if (isBeforeBillingStart(date) || (date < joined && !canBillBeforeJoin(date))) return;
         const isTrial = Boolean(
           trialDateMap[`${cs.student_id}_${cs.class_id}_${date}`] ||
@@ -362,10 +369,18 @@
       const firstRegularOn = attendanceDetails.find(detail =>
         detail.status === "present" || detail.status === "makeup"
       )?.date || null;
-      const scheduled = billingMode === "scheduled";
       const hasScheduledPresence = activeOccurrences.some((item, index) =>
         isPlanned(item) && attendanceDetails[index].status === "present");
-      const chargeableScheduledSessions = hasScheduledPresence ? scheduledSessions : 0;
+      const confirmedOccurrences = scheduled ? activeOccurrences.filter((item, index) =>
+        !isPlanned(item) && attendanceDetails[index].status === "present"
+        && overrideMap[`${cs.student_id}_${cs.class_id}_${item.date}_${item.schedule_id || 0}`] === true
+      ) : [];
+      const confirmedOutsideSchedule = confirmedOccurrences.length;
+      const chargeableScheduledSessions = (hasScheduledPresence ? scheduledSessions : 0) + confirmedOutsideSchedule;
+      const billableDates = scheduled ? [
+        ...(hasScheduledPresence ? activeOccurrences.filter(isPlanned) : []),
+        ...confirmedOccurrences,
+      ].map(item => item.date).sort() : [];
       const trialOnly = !scheduled && trialCount > 0 && !firstRegularOn;
       const { billableSessions, feePerSession, amount: baseAmount, noteCalc: baseNote } = calcTuition({
         tuition_type: cls.tuition_type,
@@ -378,7 +393,10 @@
       });
 
       const finalAmount = trialOnly ? 0 : (scheduled && !chargeableScheduledSessions ? 0 : baseAmount) + suppTotalFee;
-      let noteCalc = scheduled ? (hasScheduledPresence ? "Theo lịch học trong tháng" : "Không có buổi Có") : trialOnly ? "Học thử miễn phí" : baseNote;
+      let noteCalc = scheduled ? (hasScheduledPresence ? "Theo lịch học trong tháng" : confirmedOutsideSchedule ? "" : "Không có buổi Có") : trialOnly ? "Học thử miễn phí" : baseNote;
+      if (confirmedOutsideSchedule) {
+        noteCalc = [noteCalc, `Thêm ${confirmedOutsideSchedule} buổi đã xác nhận ngoài lịch`].filter(Boolean).join(" • ");
+      }
       if (!trialOnly && suppTotalFee > 0) {
         noteCalc = (noteCalc ? `${noteCalc} • ` : "") + `Dạy bổ sung (${suppCount} buổi): +${fmt(suppTotalFee)}đ`;
       }
@@ -408,6 +426,7 @@
         totalSessions, scheduledSessions, present, absent, makeup, trialCount,
         suppCount, suppTotalFee,
         attendanceDetails,
+        billableDates,
         billableSessions: trialOnly ? 0 : billableSessions,
         firstRegularOn, feePerSession, amount: finalAmount, noteCalc, ym,
       });

@@ -51,8 +51,15 @@ function summaryLines(payload, student) {
       const gross = Number(component?.amount ?? row.grossAmount);
       const percent = Number(component?.percent ?? row.discountPercent);
       lines.push({ title: row.className,
-        text: `${row.scheduledSessions || 0} buổi theo lịch · ${row.tuitionType === 'per_session' ? money(row.tuitionFee) + '/buổi' : row.tuitionType === 'per_month' ? money(row.tuitionFee) + '/tháng' : money(row.tuitionFee) + '/khóa'}`,
+        text: `${row.billableSessions || 0} buổi tính phí · ${row.tuitionType === 'per_session' ? money(row.tuitionFee) + '/buổi' : row.tuitionType === 'per_month' ? money(row.tuitionFee) + '/tháng' : money(row.tuitionFee) + '/khóa'}`,
         amount: deferred.has(row.classId) ? 'Hoãn thu' : money(gross - Math.round(gross * percent / 100)) });
+      const dates = row.billableDates || [];
+      if (!payment?.locked_at && !deferred.has(row.classId) && (!component || gross === Number(row.grossAmount))) {
+        for (let offset = 0; offset < dates.length; offset += 8) {
+          lines.push({ text: 'Ngày tính phí: ' + dates.slice(offset, offset + 8)
+            .map(date => date.slice(5).split('-').reverse().join('/')).join(', ') });
+        }
+      }
     }
     if (payment) {
       const credit = creditFromPayment(payment);
