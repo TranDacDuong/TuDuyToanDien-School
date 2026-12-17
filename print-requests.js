@@ -45,7 +45,9 @@
     try {
       await work();
     } catch (error) {
-      message.textContent = error.message || 'Không thể thực hiện yêu cầu.';
+      const code = typeof error.code === 'string' && /^[a-z0-9_]{1,60}$/i.test(error.code) ? error.code : '';
+      message.textContent = [error.message || 'Không thể thực hiện yêu cầu.', code && `Mã lỗi ${code}`]
+        .filter(Boolean).join(' · ');
     } finally {
       button.disabled = false;
     }
@@ -93,6 +95,11 @@
         job.copies + ' bản', job.pages ? 'Trang ' + job.pages : 'Tất cả các trang',
         job.duplex ? 'Hai mặt' : 'Một mặt', job.note, job.print_detail
       ].filter(Boolean).join(' · ');
+      if (job.status === 'queued' && Date.now() - Date.parse(job.created_at) >= 120000) {
+        const delay = document.createElement('span');
+        delay.textContent = 'Laptop chưa nhận lệnh sau hơn 2 phút. Kiểm tra laptop trung tâm và trình nhận lệnh in trước khi gửi lại.';
+        details.append(document.createElement('br'), delay);
+      }
       const actions = document.createElement('div');
       actions.className = 'actions';
       const change = async (action) => {
