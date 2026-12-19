@@ -90,7 +90,7 @@ async function fetchMedia(post, destination) {
     const link = node("a","Tải ảnh","button secondary");
     link.href = url;
     link.download = "mindup-" + post.id.slice(0,8) + ".jpg";
-    destination.replaceChildren(img, link);
+    destination.replaceChildren(node("div",post.image_kind === "photo" ? "Ảnh thật đã tải lên" : "Ảnh minh họa · có thể tải xuống hoặc thay bằng ảnh thật","muted"), img, link);
   } catch (error) { destination.textContent = "Không tải được ảnh: " + error.message; }
 }
 async function uploadPhoto(post, file) {
@@ -151,7 +151,7 @@ function render() {
     if (post.source_text) item.append(node("p", "Bình luận gốc: " + post.source_text, "muted"));
     if (post.kind !== "comment") imageControls(post,item);
     if (post.image_note) item.append(node("p", "Ghi chú ảnh: " + post.image_note, "muted"));
-    if (post.review_rounds || post.revision_status !== "idle") item.append(node("div", (post.review_rounds ? "Codex: " + post.review_rounds + " vòng kiểm tra · Điểm tự đánh giá " + (post.review_score ?? "—") + "/100. " : "") + (post.review_note || post.revision_status), "quality"));
+    if (post.review_rounds || post.revision_status !== "idle") item.append(node("div", (post.review_rounds ? "Codex: " + post.review_rounds + " lượt xử lý AI · Điểm tự đánh giá " + (post.review_score ?? "—") + "/100. " : "") + (post.review_note || post.revision_status), "quality"));
     if (post.published_url) {
       const link = node("a", "Xem bài đã đăng");
       link.href = post.published_url;
