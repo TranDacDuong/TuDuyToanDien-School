@@ -12,7 +12,7 @@ function localTime(value) {
 }
 function reset() {
   editing = null;
-  el("editor").reset();
+  HTMLFormElement.prototype.reset.call(el("editor"));
   el("scheduled").value = localTime(Date.now() + 3600000);
   el("editorTitle").textContent = "Soạn bài mới";
 }
@@ -121,7 +121,7 @@ el("editor").addEventListener("submit", event => {
     reset();
   });
 });
-el("newPost").addEventListener("click", reset);
+(el("newPost") || el("reset")).addEventListener("click", reset);
 el("refresh").addEventListener("click", () => run(load));
 el("filter").addEventListener("change", render);
 reset();
