@@ -133,33 +133,52 @@ async function requestRewrite(post) {
   if (value === null) return;
   await change(post,{status:"draft",revision_status:"queued",revision_instruction:value.trim(),review_note:"Đang chờ Codex viết và kiểm duyệt"});
 }
-async function loadMaterialTopics() {
-  const {data,error}=await sb.rpc("personal_facebook_material_topics",{p_token:null,p_min:Number(el("materialMin").value)});
-  if(error)throw error;
-  const select=el("materialTopic");
-  select.replaceChildren(node("option","Chọn khối và chuyên đề"));
-  select.options[0].value="";
-  for(const topic of data || []){
-    const option=node("option",topic.grade+" · "+topic.topic+" ("+topic.question_count+" câu)");
-    option.value=topic.id;
-    option.dataset.count=topic.question_count;
-    select.append(option);
-  }
+let recentLessons=[];
+async function loadRecentLessons(){
+ const {data,error}=await sb.rpc("personal_facebook_recent_math_lessons",{p_token:null,p_days:14,p_limit:50});
+ if(error)throw error;
+ recentLessons=data||[];
+ const select=el("recentMathLessons");
+ const selected=new Set([...select.selectedOptions].map(o=>o.value));
+ select.replaceChildren();
+ for(const lesson of recentLessons){
+  const option=node("option",lesson.session_date+" · Khối "+lesson.grade+" · "+lesson.lesson_name+" ("+lesson.class_name+")");
+  option.value=lesson.session_id;option.selected=selected.has(option.value);select.append(option);
+ }
+ if(!recentLessons.length)message("Chưa thấy tên bài Toán trong các buổi gần đây; bạn có thể nhập phạm vi thủ công.",true);
 }
-el("materialMin").addEventListener("change",()=>run(loadMaterialTopics));
-el("materialRefresh").addEventListener("click",()=>run(loadMaterialTopics));
+function pickLessonScope(){
+ const selected=[...el("recentMathLessons").selectedOptions].map(o=>recentLessons.find(l=>l.session_id===o.value)).filter(Boolean);
+ if(!selected.length)return;
+ if(new Set(selected.map(l=>l.grade)).size>1){message("Chỉ chọn các bài cùng khối.",true);return;}
+ const grade=String(selected[0].grade).match(/\d+/)?.[0];
+ if(grade)el("materialGrade").value=grade;
+ el("materialSubject").value=selected[0].subject;
+ el("materialTopic").value=[...new Set(selected.map(l=>l.lesson_name))].join("; ");
+}
+el("recentMathLessons").addEventListener("change",pickLessonScope);
+el("refreshLessons").addEventListener("click",()=>run(loadRecentLessons));
+el("chooseLatest").addEventListener("click",()=>{
+ for(const [i,option] of [...el("recentMathLessons").options].entries())option.selected=i===0;
+ pickLessonScope();
+});
+function materialSpec(){
+  return {lesson_ids:[...el("recentMathLessons").selectedOptions].map(o=>o.value),grade:el("materialGrade").value,subject:el("materialSubject").value.trim(),topic:el("materialTopic").value.trim(),series:el("materialSeries").value.trim(),level:el("materialLevel").value,count:Number(el("materialCount").value),duration:Number(el("materialDuration").value),instruction:el("materialInstruction").value.trim(),reference:el("materialReference").value.trim(),lessons:[...el("recentMathLessons").selectedOptions].map(o=>recentLessons.find(l=>l.session_id===o.value)).filter(Boolean).map(l=>({grade:l.grade,lesson_name:l.lesson_name,session_date:l.session_date}))};
+}
+el("materialChatPrompt").addEventListener("click",()=>run(async()=>{
+ const spec=materialSpec();
+ if(!spec.topic)throw Error("Nhập chuyên đề trước.");
+ const prompt="Hãy tạo MỚI bộ đề luyện tập sát chương trình Việt Nam theo yêu cầu JSON sau. Nêu rõ phạm vi, tạo đúng số câu, đáp án và lời giải từng câu, kiểm tra độc lập bằng cách giải lại, sửa lỗi trước khi trả kết quả. Không bịa nguồn, không dùng đề có bản quyền nguyên văn, tránh bài quá dễ/sáo rỗng. Trình bày đề và lời giải tách riêng, công thức LaTeX. Nếu người dùng không cung cấp bộ sách, bám đúng phạm vi họ nhập và ghi rõ cần xác minh chương trình.\n"+JSON.stringify(spec,null,2);
+ await navigator.clipboard.writeText(prompt);
+ message("Đã sao chép yêu cầu. Mở ChatGPT Web, dán để tạo đề; sau đó dán kết quả vào ô nội dung ChatGPT.");
+}));
 el("materialForm").addEventListener("submit",event=>{
-  event.preventDefault();
-  run(async()=>{
-    const {error}=await sb.rpc("personal_facebook_material_create",{
-      p_token:null,p_topic:el("materialTopic").value,p_count:Number(el("materialCount").value),
-      p_min:Number(el("materialMin").value),p_scheduled:el("materialSchedule").value?new Date(el("materialSchedule").value).toISOString():null,
-      p_instruction:el("materialInstruction").value.trim()
-    });
-    if(error)throw error;
-    await load();
-    message("Đã gửi nguồn bài tập thực tế cho Codex. Đợi tạo PDF và kiểm duyệt.");
-  });
+ event.preventDefault();
+ run(async()=>{
+ const {error}=await sb.rpc("personal_facebook_ai_material_request",{p_token:null,p_spec:materialSpec(),p_scheduled:el("materialSchedule").value?new Date(el("materialSchedule").value).toISOString():null});
+ if(error)throw error;
+ await load();message("Đã gửi yêu cầu tạo đề mới cho Codex. AI sẽ kiểm tra và xuất PDF.");
+ });
 });
 async function downloadMaterial(post) {
   const {data,error}=await sb.from("personal_facebook_material_files").select("pdf_data").eq("post_id",post.id).single();
@@ -176,7 +195,7 @@ async function chatgptHandoff(post) {
   const prompt=[
     "Tôi là giáo viên Toán và người sáng lập MindUp. Hãy giúp tôi biên tập bài Facebook chân thực, ưu tiên chuyên đề, đề kiểm tra và tài liệu sát chương trình; không bịa thành tích, ảnh hay trải nghiệm. Kiểm tra toán học, xác định kiến thức/ràng buộc và đề xuất ảnh minh họa hoặc ảnh thật cần tôi cung cấp. Không đăng hay trả lời bình luận.",
     "Bài nháp: "+post.content,
-    pack ? "Nguồn bài tập được chọn trong ngân hàng MindUp: "+JSON.stringify({grade:pack.grade,subject:pack.subject,topic:pack.topic,questions:pack.questions.map(q=>({question_text:q.question_text,difficulty:q.difficulty,answer:q.answer}))}) : "Thông tin thực tế/ảnh: "+post.image_note
+    pack ? "Yêu cầu và đề luyện tập đã được AI soạn: "+JSON.stringify({grade:pack.grade,subject:pack.subject,topic:pack.topic,spec:pack.spec,questions:pack.questions.map(q=>({question_text:q.question_text,difficulty:q.difficulty,answer:q.answer}))}) : "Thông tin thực tế/ảnh: "+post.image_note
   ].join("\n\n");
   await navigator.clipboard.writeText(prompt);
   message("Đã sao chép yêu cầu và nguồn. Mở ChatGPT Web, dán yêu cầu vào chat để làm việc tiếp.");
@@ -185,9 +204,10 @@ function materialControls(post,item) {
   if(!post.material_source)return;
   const pack=post.material_source;
   const box=node("div","","material-source");
-  box.append(node("strong","Nguồn: Ngân hàng câu hỏi MindUp"),node("p",pack.grade+" · "+pack.subject+" · "+pack.topic+" · "+pack.questions.length+" câu"));
+  box.append(node("strong","Nguồn: Đề mới do AI soạn và kiểm tra"),node("p",pack.grade+" · "+pack.subject+" · "+pack.topic+" · "+pack.questions.length+" câu"));
+  if(pack.spec?.lessons?.length) box.append(node("p","Bài đã ghi trong lớp: "+pack.spec.lessons.map(l=>l.lesson_name+" ("+l.session_date+")").join("; ")));
   const list=node("details","");
-  list.append(node("summary","Xem câu hỏi gốc"));
+  list.append(node("summary","Xem bài tập AI đã soạn"));
   for(const [index,q] of pack.questions.entries())list.append(node("p","Câu "+(index+1)+" (độ khó "+q.difficulty+"): "+q.question_text));
   box.append(list);
   if(post.material_ready)action(box,"Tải bộ bài tập PDF",()=>downloadMaterial(post),false);
@@ -283,6 +303,7 @@ run(async () => {
   if (profile.data.role !== "admin") throw new Error("Chỉ quản trị viên được truy cập.");
   await load();
   el("workspace").hidden = false;
-  try { await loadMaterialTopics(); } catch(error) { message("Không tải được chuyên đề: "+error.message,true); }
+  try { await loadRecentLessons(); } catch(error) { message("Không tải được bài học gần đây: "+error.message,true); }
+
   setInterval(() => { if (!document.hidden && !editing) run(load); }, 30000);
 });
