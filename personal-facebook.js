@@ -7,6 +7,7 @@ function message(text, error = false) {
   el("message").className = error ? "error" : "";
 }
 function localTime(value) {
+  if (!value) return "";
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
@@ -15,6 +16,13 @@ function reset() {
   HTMLFormElement.prototype.reset.call(el("editor"));
   el("scheduled").value = localTime(Date.now() + 3600000);
   el("editorTitle").textContent = "Soạn bài mới";
+  el("kind").disabled = false;
+  updateKind();
+}
+function updateKind() {
+  const comment = el("kind").value === "comment";
+  el("commentFields").hidden = !comment;
+  el("sourceText").required = comment;
 }
 function node(tag, text, className) {
   const item = document.createElement(tag);
@@ -51,7 +59,12 @@ async function change(post, fields) {
 function edit(post) {
   editing = post;
   el("title").value = post.title;
-  el("category").value = post.category;
+  el("category").value = post.category || "Chia sẻ cá nhân";
+  el("kind").value = post.kind || "post";
+  el("kind").disabled = true;
+  el("sourceText").value = post.source_text || "";
+  el("targetUrl").value = post.target_url || "";
+  updateKind();
   el("scheduled").value = localTime(post.scheduled_at);
   el("content").value = post.content;
   el("imageNote").value = post.image_note;
@@ -66,13 +79,14 @@ function render() {
     el("stats").append(box);
   }
   el("posts").replaceChildren();
-  const filtered = posts.filter(post => !el("filter").value || post.status === el("filter").value);
+  const filtered = posts.filter(post => (!el("filter").value || post.status === el("filter").value) && (!el("kindFilter").value || (post.kind || "post") === el("kindFilter").value));
   if (!filtered.length) el("posts").append(node("p", "Chưa có bài viết.", "muted"));
   for (const post of filtered) {
     const item = node("article", "", "post");
     item.append(node("span", labels[post.status], "badge"), node("h3", post.title),
-      node("div", post.category + " · " + new Date(post.scheduled_at).toLocaleString("vi-VN"), "muted"),
+      node("div", (post.kind === "comment" ? "Bình luận" : post.category) + " · " + (post.scheduled_at ? new Date(post.scheduled_at).toLocaleString("vi-VN") : "Chưa đặt giờ"), "muted"),
       node("p", post.content));
+    if (post.source_text) item.append(node("p", "Bình luận gốc: " + post.source_text, "muted"));
     if (post.image_note) item.append(node("p", "Ảnh: " + post.image_note, "muted"));
     if (post.published_url) {
       const link = node("a", "Xem bài đã đăng");
@@ -86,17 +100,17 @@ function render() {
     if (post.status === "draft") action(actions, "Duyệt bài", () => change(post, { status: "approved" }), false);
     if (post.status === "approved") {
       action(actions, "Thu hồi duyệt", () => change(post, { status: "draft" }));
-      if (Date.parse(post.scheduled_at) <= Date.now()) {
+      if (!post.scheduled_at || Date.parse(post.scheduled_at) <= Date.now()) {
         action(actions, "Sao chép nội dung", async () => {
           await navigator.clipboard.writeText(post.content);
           message("Đã sao chép nội dung được duyệt.");
         });
         const link = node("a", "Mở Facebook", "button");
-        link.href = "https://www.facebook.com/";
+        link.href = post.target_url || "https://www.facebook.com/ThayDacDuongDayToan";
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         actions.append(link);
-        action(actions, "Xác nhận đã đăng", async () => {
+        action(actions, post.kind === "comment" ? "Xác nhận đã trả lời" : "Xác nhận đã đăng", async () => {
           const url = prompt("Dán liên kết bài viết vừa đăng trên Facebook");
           if (url) await change(post, { status: "published", published_url: url.trim() });
         });
@@ -111,7 +125,7 @@ function render() {
 el("editor").addEventListener("submit", event => {
   event.preventDefault();
   run(async () => {
-    const fields = { title: el("title").value.trim(), category: el("category").value, content: el("content").value.trim(), image_note: el("imageNote").value.trim(), scheduled_at: new Date(el("scheduled").value).toISOString(), status: "draft" };
+    const fields = { title: el("title").value.trim(), category: el("category").value, content: el("content").value.trim(), image_note: el("imageNote").value.trim(), scheduled_at: el("scheduled").value ? new Date(el("scheduled").value).toISOString() : null, kind: el("kind").value, source_text: el("kind").value === "comment" ? el("sourceText").value.trim() : "", target_url: el("targetUrl").value.trim(), status: "draft" };
     if (editing) await change(editing, fields);
     else {
       const { error } = await sb.from("personal_facebook_posts").insert(fields);
@@ -124,6 +138,8 @@ el("editor").addEventListener("submit", event => {
 (el("newPost") || el("reset")).addEventListener("click", reset);
 el("refresh").addEventListener("click", () => run(load));
 el("filter").addEventListener("change", render);
+el("kindFilter").addEventListener("change", render);
+el("kind").addEventListener("change", updateKind);
 reset();
 run(async () => {
   const { data, error } = await sb.auth.getUser();
@@ -134,5 +150,5 @@ run(async () => {
   if (profile.data.role !== "admin") throw new Error("Chỉ quản trị viên được truy cập.");
   await load();
   el("workspace").hidden = false;
-  setInterval(render, 60000);
+  setInterval(() => { if (!document.hidden && !editing) run(load); }, 60000);
 });

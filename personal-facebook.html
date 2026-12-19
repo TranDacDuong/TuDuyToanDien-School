@@ -8,13 +8,13 @@
 <script src="supabaseClient.js" defer></script>
 <script src="personal-facebook.js" defer></script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f1f5fa;color:#173960;font:16px system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:24px}h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:0 0 16px}p{line-height:1.5}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}.card{background:white;border:1px solid #dbe6ef;border-radius:16px;padding:20px;margin-bottom:16px}label{display:block;font-weight:600;margin:12px 0 5px}input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid #c2d2e1;border-radius:8px;background:white;color:inherit}textarea{resize:vertical}button,a.button{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;background:#185aa5;color:white;text-decoration:none;display:inline-block}button.secondary,a.secondary{background:#eaf1f7;color:#173960}button:disabled{opacity:.5;cursor:default}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}.stats div{flex:1;min-width:115px;background:white;border-radius:12px;padding:14px}.stats strong{display:block;font-size:24px}.post{border-top:1px solid #dbe6ef;padding:14px 0}.post h3{margin:7px 0}.post p{white-space:pre-wrap;overflow-wrap:anywhere}.badge{background:#eaf1f7;border-radius:20px;padding:4px 10px;font-size:13px}.muted{color:#64748b;font-size:14px}.error{color:#b91c1c}#message{min-height:24px;white-space:pre-wrap} [hidden]{display:none!important}@media(max-width:760px){main{padding:14px}.grid{grid-template-columns:1fr}.card{padding:16px}}
+*{box-sizing:border-box}body{margin:0;background:#f1f5fa;color:#173960;font:16px system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:24px}h1{font-size:28px;margin:0 0 8px}h2{font-size:20px;margin:0 0 16px}p{line-height:1.5}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}.card{background:white;border:1px solid #dbe6ef;border-radius:16px;padding:20px;margin-bottom:16px}label{display:block;font-weight:600;margin:12px 0 5px}input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid #c2d2e1;border-radius:8px;background:white;color:inherit}textarea{resize:vertical}button,a.button{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;background:#185aa5;color:white;text-decoration:none;display:inline-block}button.secondary,a.secondary{background:#eaf1f7;color:#173960}button:disabled{opacity:.5;cursor:default}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}.stats div{flex:1;min-width:115px;background:white;border-radius:12px;padding:14px}.stats strong{display:block;font-size:24px}.post{border-top:1px solid #dbe6ef;padding:14px 0}.post h3{margin:7px 0}.post p{white-space:pre-wrap;overflow-wrap:anywhere}.badge{background:#eaf1f7;border-radius:20px;padding:4px 10px;font-size:13px}.muted{color:#64748b;font-size:14px}.error{color:#b91c1c}#message{min-height:24px;white-space:pre-wrap} [hidden]{display:none!important}@media(max-width:760px){main{padding:14px}.grid{grid-template-columns:1fr}.grid>section:last-child{order:-1}.card{padding:16px}}
 </style>
 </head>
 <body><main>
 <h1>Facebook cá nhân</h1>
 <p class="muted">Thầy Đắc Dương · Giáo viên Toán &amp; người sáng lập MindUp</p>
-<p>Soạn bài, duyệt nội dung và quản lý lịch đăng. Bài đã duyệt đến giờ đăng có thể mở Facebook để đăng thủ công và xác nhận bằng liên kết bài viết.</p>
+<p>Codex soạn nội dung trên laptop trung tâm. Bạn có thể xem, chỉnh sửa và duyệt từ điện thoại hoặc bất kỳ thiết bị đã đăng nhập MindUp. Sau khi duyệt, mở Facebook để đăng hoặc trả lời và xác nhận bằng liên kết.</p>
 <div id="message" role="status" aria-live="polite">Đang kiểm tra quyền truy cập…</div>
 <section id="workspace" hidden>
 <div class="stats" id="stats"></div>
@@ -22,16 +22,16 @@
 <section class="card">
 <h2 id="editorTitle">Soạn bài mới</h2>
 <form id="editor">
-<label for="title">Chủ đề</label><input id="title" required maxlength="200">
+<label for="kind">Loại nội dung</label><select id="kind"><option value="post">Bài viết</option><option value="comment">Trả lời bình luận</option></select><div id="commentFields" hidden><label for="sourceText">Bình luận gốc</label><textarea id="sourceText" rows="3"></textarea></div><label for="targetUrl">Liên kết Facebook (nếu có)</label><input id="targetUrl" type="url" placeholder="https://www.facebook.com/..."><label for="title">Chủ đề</label><input id="title" required maxlength="200">
 <label for="category">Nhóm nội dung</label><select id="category"><option>Phương pháp học Toán</option><option>Góc nhìn giáo dục</option><option>Hậu trường MindUp</option><option>Tư vấn phụ huynh</option><option>Bài toán tương tác</option><option>Chia sẻ cá nhân</option></select>
-<label for="scheduled">Thời điểm dự kiến đăng</label><input id="scheduled" type="datetime-local" required>
+<label for="scheduled">Thời điểm dự kiến đăng</label><input id="scheduled" type="datetime-local">
 <label for="content">Nội dung bài viết</label><textarea id="content" rows="10" required></textarea>
 <label for="imageNote">Ảnh dự kiến / ghi chú hình ảnh</label><textarea id="imageNote" rows="3"></textarea>
 <div class="actions"><button type="submit">Lưu nháp</button><button type="button" class="secondary" id="newPost">Bài mới</button></div>
 </form>
 </section>
 <section class="card"><h2>Lịch nội dung và duyệt bài</h2>
-<label for="filter">Trạng thái</label><select id="filter"><option value="">Tất cả</option><option value="draft">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="published">Đã đăng</option><option value="cancelled">Đã hủy</option></select>
+<label for="kindFilter">Loại nội dung</label><select id="kindFilter"><option value="">Tất cả</option><option value="post">Bài viết</option><option value="comment">Bình luận</option></select><label for="filter">Trạng thái</label><select id="filter"><option value="">Tất cả</option><option value="draft">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="published">Đã đăng</option><option value="cancelled">Đã hủy</option></select>
 <div class="actions"><button class="secondary" id="refresh">Làm mới</button></div><div id="posts"></div></section>
 </div>
 </section>
