@@ -135,7 +135,7 @@ async function requestRewrite(post) {
 }
 let recentLessons=[];
 async function loadRecentLessons(){
- const {data,error}=await sb.rpc("personal_facebook_recent_math_lessons",{p_token:null,p_days:14,p_limit:50});
+ const {data,error}=await sb.rpc("personal_facebook_recent_math_lessons",{p_token:null,p_days:30,p_limit:100});
  if(error)throw error;
  recentLessons=data||[];
  const select=el("recentMathLessons");
@@ -159,7 +159,19 @@ function pickLessonScope(){
 el("recentMathLessons").addEventListener("change",pickLessonScope);
 el("refreshLessons").addEventListener("click",()=>run(loadRecentLessons));
 el("chooseLatest").addEventListener("click",()=>{
- for(const [i,option] of [...el("recentMathLessons").options].entries())option.selected=i===0;
+ const latest=recentLessons[0];
+ if(!latest)return;
+ const chosen=new Set([latest.session_id]);
+ if(/^(ôn|kiểm tra).*kỳ/i.test(latest.lesson_name)){
+   const names=new Set();
+   for(const lesson of recentLessons){
+     if(chosen.size>=3)break;
+     if(lesson.grade===latest.grade&&!/^(ôn|kiểm tra).*kỳ/i.test(lesson.lesson_name)&&!names.has(lesson.lesson_name)){
+       names.add(lesson.lesson_name);chosen.add(lesson.session_id);
+     }
+   }
+ }
+ for(const option of el("recentMathLessons").options)option.selected=chosen.has(option.value);
  pickLessonScope();
 });
 function materialSpec(){
