@@ -133,6 +133,67 @@ async function requestRewrite(post) {
   if (value === null) return;
   await change(post,{status:"draft",revision_status:"queued",revision_instruction:value.trim(),review_note:"Đang chờ Codex viết và kiểm duyệt"});
 }
+async function loadMaterialTopics() {
+  const {data,error}=await sb.rpc("personal_facebook_material_topics",{p_token:null,p_min:Number(el("materialMin").value)});
+  if(error)throw error;
+  const select=el("materialTopic");
+  select.replaceChildren(node("option","Chọn khối và chuyên đề"));
+  select.options[0].value="";
+  for(const topic of data || []){
+    const option=node("option",topic.grade+" · "+topic.topic+" ("+topic.question_count+" câu)");
+    option.value=topic.id;
+    option.dataset.count=topic.question_count;
+    select.append(option);
+  }
+}
+el("materialMin").addEventListener("change",()=>run(loadMaterialTopics));
+el("materialRefresh").addEventListener("click",()=>run(loadMaterialTopics));
+el("materialForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  run(async()=>{
+    const {error}=await sb.rpc("personal_facebook_material_create",{
+      p_token:null,p_topic:el("materialTopic").value,p_count:Number(el("materialCount").value),
+      p_min:Number(el("materialMin").value),p_scheduled:el("materialSchedule").value?new Date(el("materialSchedule").value).toISOString():null,
+      p_instruction:el("materialInstruction").value.trim()
+    });
+    if(error)throw error;
+    await load();
+    message("Đã gửi nguồn bài tập thực tế cho Codex. Đợi tạo PDF và kiểm duyệt.");
+  });
+});
+async function downloadMaterial(post) {
+  const {data,error}=await sb.from("personal_facebook_material_files").select("pdf_data").eq("post_id",post.id).single();
+  if(error)throw error;
+  if(!/^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/.test(data.pdf_data))throw Error("Tệp PDF không hợp lệ.");
+  const blob=await(await fetch(data.pdf_data)).blob();
+  const url=URL.createObjectURL(blob);
+  const a=node("a","");
+  a.href=url;a.download="MindUp-"+post.id.slice(0,8)+".pdf";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+async function chatgptHandoff(post) {
+  const pack=post.material_source;
+  const prompt=[
+    "Tôi là giáo viên Toán và người sáng lập MindUp. Hãy giúp tôi biên tập bài Facebook chân thực, ưu tiên chuyên đề, đề kiểm tra và tài liệu sát chương trình; không bịa thành tích, ảnh hay trải nghiệm. Kiểm tra toán học, xác định kiến thức/ràng buộc và đề xuất ảnh minh họa hoặc ảnh thật cần tôi cung cấp. Không đăng hay trả lời bình luận.",
+    "Bài nháp: "+post.content,
+    pack ? "Nguồn bài tập được chọn trong ngân hàng MindUp: "+JSON.stringify({grade:pack.grade,subject:pack.subject,topic:pack.topic,questions:pack.questions.map(q=>({question_text:q.question_text,difficulty:q.difficulty,answer:q.answer}))}) : "Thông tin thực tế/ảnh: "+post.image_note
+  ].join("\n\n");
+  await navigator.clipboard.writeText(prompt);
+  message("Đã sao chép yêu cầu và nguồn. Mở ChatGPT Web, dán yêu cầu vào chat để làm việc tiếp.");
+}
+function materialControls(post,item) {
+  if(!post.material_source)return;
+  const pack=post.material_source;
+  const box=node("div","","material-source");
+  box.append(node("strong","Nguồn: Ngân hàng câu hỏi MindUp"),node("p",pack.grade+" · "+pack.subject+" · "+pack.topic+" · "+pack.questions.length+" câu"));
+  const list=node("details","");
+  list.append(node("summary","Xem câu hỏi gốc"));
+  for(const [index,q] of pack.questions.entries())list.append(node("p","Câu "+(index+1)+" (độ khó "+q.difficulty+"): "+q.question_text));
+  box.append(list);
+  if(post.material_ready)action(box,"Tải bộ bài tập PDF",()=>downloadMaterial(post),false);
+  else box.append(node("p","Codex chưa hoàn thành PDF.","muted"));
+  item.append(box);
+}
 function render() {
   el("stats").replaceChildren();
   for (const [status, label] of Object.entries(labels)) {
@@ -149,6 +210,7 @@ function render() {
       node("div", (post.kind === "comment" ? "Bình luận" : post.category) + " · " + (post.scheduled_at ? new Date(post.scheduled_at).toLocaleString("vi-VN") : "Chưa đặt giờ"), "muted"),
       node("p", post.content));
     if (post.source_text) item.append(node("p", "Bình luận gốc: " + post.source_text, "muted"));
+    materialControls(post,item);
     if (post.kind !== "comment") imageControls(post,item);
     if (post.image_note) item.append(node("p", "Ghi chú ảnh: " + post.image_note, "muted"));
     if (post.review_rounds || post.revision_status !== "idle") item.append(node("div", (post.review_rounds ? "Codex: " + post.review_rounds + " lượt xử lý AI · Điểm tự đánh giá " + (post.review_score ?? "—") + "/100. " : "") + (post.review_note || post.revision_status), "quality"));
@@ -160,6 +222,10 @@ function render() {
       item.append(link);
     }
     const actions = node("div", "", "actions");
+    if (post.kind !== "comment") {
+      action(actions,"Sao chép nguồn cho ChatGPT",()=>chatgptHandoff(post));
+      const chatLink=node("a","Mở ChatGPT Web","button secondary"); chatLink.href="https://chatgpt.com/"; chatLink.target="_blank"; chatLink.rel="noopener noreferrer"; actions.append(chatLink);
+    }
     if (post.status !== "published") action(actions, "Sửa", () => edit(post));
     if (post.status === "draft" && !["queued","running"].includes(post.revision_status)) {
       action(actions, "Duyệt bài", () => change(post, { status: "approved" }), false);
@@ -217,5 +283,6 @@ run(async () => {
   if (profile.data.role !== "admin") throw new Error("Chỉ quản trị viên được truy cập.");
   await load();
   el("workspace").hidden = false;
+  try { await loadMaterialTopics(); } catch(error) { message("Không tải được chuyên đề: "+error.message,true); }
   setInterval(() => { if (!document.hidden && !editing) run(load); }, 30000);
 });
