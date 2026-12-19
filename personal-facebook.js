@@ -121,7 +121,7 @@ el("editor").addEventListener("submit", event => {
     reset();
   });
 });
-el("reset").addEventListener("click", reset);
+el("newPost").addEventListener("click", reset);
 el("refresh").addEventListener("click", () => run(load));
 el("filter").addEventListener("change", render);
 reset();
