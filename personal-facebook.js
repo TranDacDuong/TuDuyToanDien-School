@@ -2,6 +2,7 @@
 const el = id => document.getElementById(id);
 const labels = { draft: "Chờ duyệt", approved: "Đã duyệt", published: "Đã đăng", cancelled: "Đã hủy" };
 let posts = [], editing = null, busy = false;
+const mediaCache = new Map();
 function message(text, error = false) {
   el("message").textContent = text;
   el("message").className = error ? "error" : "";
@@ -71,6 +72,67 @@ function edit(post) {
   el("editorTitle").textContent = "Sửa bài – lưu lại để duyệt lại";
   el("editor").scrollIntoView({ behavior: "smooth" });
 }
+async function fetchMedia(post, destination) {
+  try {
+    const cached = mediaCache.get(post.id);
+    let url = cached?.version === post.updated_at ? cached.url : "";
+    if (!url) {
+      const {data,error} = await sb.from("personal_facebook_media").select("data_url").eq("post_id",post.id).single();
+      if (error) throw error;
+      url = data.data_url;
+      mediaCache.set(post.id,{version:post.updated_at,url});
+    }
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(url)) throw Error("Ảnh không hợp lệ");
+    const img = node("img", "", "post-image");
+    img.src = url;
+    img.alt = post.image_kind === "photo" ? "Ảnh thật do quản trị viên cung cấp" : "Ảnh minh họa";
+    img.loading = "lazy";
+    const link = node("a","Tải ảnh","button secondary");
+    link.href = url;
+    link.download = "mindup-" + post.id.slice(0,8) + ".jpg";
+    destination.replaceChildren(img, link);
+  } catch (error) { destination.textContent = "Không tải được ảnh: " + error.message; }
+}
+async function uploadPhoto(post, file) {
+  if (!file || !file.type.startsWith("image/")) throw Error("Hãy chọn một tệp ảnh.");
+  const bitmap = await createImageBitmap(file);
+  const ratio = Math.min(1, 1440 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * ratio);
+  canvas.height = Math.round(bitmap.height * ratio);
+  canvas.getContext("2d").fillStyle = "#fff";
+  canvas.getContext("2d").fillRect(0,0,canvas.width,canvas.height);
+  canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  let jpg = canvas.toDataURL("image/jpeg",0.83);
+  if (jpg.length > 900000) jpg = canvas.toDataURL("image/jpeg",0.6);
+  if (jpg.length > 900000) throw Error("Ảnh quá lớn. Hãy chọn ảnh nhỏ hơn.");
+  const {error} = await sb.rpc("personal_facebook_attach_image",{p_id:post.id,p_expected:post.updated_at,p_image_data:jpg,p_kind:"photo"});
+  if (error) throw error;
+  mediaCache.delete(post.id);
+  await load();
+}
+function imageControls(post, item) {
+  const holder = node("div", post.image_kind ? "Đang tải ảnh..." : "Chưa có ảnh. Có thể yêu cầu Codex tạo minh họa hoặc tải ảnh thật.", "image-placeholder");
+  item.append(holder);
+  if (post.image_kind) void fetchMedia(post, holder);
+  if (post.status !== "published") {
+    const input = node("input","");
+    input.type = "file";
+    input.accept = "image/*";
+    input.hidden = true;
+    input.addEventListener("change", () => run(() => uploadPhoto(post,input.files[0])));
+    const buttons = node("div","","actions");
+    action(buttons,"Tải ảnh thật",() => input.click());
+    buttons.append(input);
+    item.append(buttons);
+  }
+}
+async function requestRewrite(post) {
+  const value = prompt("Bạn muốn AI sửa nội dung theo hướng nào? Có thể cung cấp sự kiện, ảnh, chi tiết thực tế. Nếu để trống, Codex sẽ tự rà soát và viết lại.");
+  if (value === null) return;
+  await change(post,{status:"draft",revision_status:"queued",revision_instruction:value.trim(),review_note:"Đang chờ Codex viết và kiểm duyệt"});
+}
 function render() {
   el("stats").replaceChildren();
   for (const [status, label] of Object.entries(labels)) {
@@ -87,7 +149,9 @@ function render() {
       node("div", (post.kind === "comment" ? "Bình luận" : post.category) + " · " + (post.scheduled_at ? new Date(post.scheduled_at).toLocaleString("vi-VN") : "Chưa đặt giờ"), "muted"),
       node("p", post.content));
     if (post.source_text) item.append(node("p", "Bình luận gốc: " + post.source_text, "muted"));
-    if (post.image_note) item.append(node("p", "Ảnh: " + post.image_note, "muted"));
+    if (post.kind !== "comment") imageControls(post,item);
+    if (post.image_note) item.append(node("p", "Ghi chú ảnh: " + post.image_note, "muted"));
+    if (post.review_rounds || post.revision_status !== "idle") item.append(node("div", (post.review_rounds ? "Codex: " + post.review_rounds + " vòng kiểm tra · Điểm tự đánh giá " + (post.review_score ?? "—") + "/100. " : "") + (post.review_note || post.revision_status), "quality"));
     if (post.published_url) {
       const link = node("a", "Xem bài đã đăng");
       link.href = post.published_url;
@@ -97,7 +161,10 @@ function render() {
     }
     const actions = node("div", "", "actions");
     if (post.status !== "published") action(actions, "Sửa", () => edit(post));
-    if (post.status === "draft") action(actions, "Duyệt bài", () => change(post, { status: "approved" }), false);
+    if (post.status === "draft" && !["queued","running"].includes(post.revision_status)) {
+      action(actions, "Duyệt bài", () => change(post, { status: "approved" }), false);
+      action(actions,"AI viết lại và kiểm duyệt",() => requestRewrite(post));
+    } else if (post.status === "draft") item.append(node("p","Codex đang xử lý nội dung. Vui lòng chờ.","muted"));
     if (post.status === "approved") {
       action(actions, "Thu hồi duyệt", () => change(post, { status: "draft" }));
       if (!post.scheduled_at || Date.parse(post.scheduled_at) <= Date.now()) {
@@ -150,5 +217,5 @@ run(async () => {
   if (profile.data.role !== "admin") throw new Error("Chỉ quản trị viên được truy cập.");
   await load();
   el("workspace").hidden = false;
-  setInterval(() => { if (!document.hidden && !editing) run(load); }, 60000);
+  setInterval(() => { if (!document.hidden && !editing) run(load); }, 30000);
 });
