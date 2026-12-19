@@ -47,7 +47,7 @@ async function run(handler) {
 async function load() {
   const { data, error } = await sb.from("personal_facebook_posts").select("*").order("scheduled_at", { ascending: true });
   if (error) throw error;
-  posts = data;
+  posts = [...data].sort((a,b)=>Number(Boolean(b.material_source))-Number(Boolean(a.material_source)));
   render();
   message("Đã cập nhật lịch nội dung.");
 }
@@ -222,7 +222,7 @@ function render() {
     el("stats").append(box);
   }
   el("posts").replaceChildren();
-  const filtered = posts.filter(post => (!el("filter").value || post.status === el("filter").value) && (!el("kindFilter").value || (post.kind || "post") === el("kindFilter").value));
+  const filtered = posts.filter(post => (!el("filter").value || post.status === el("filter").value) && (!el("kindFilter").value || (el("kindFilter").value === "material" ? !!post.material_source : (post.kind || "post") === el("kindFilter").value)));
   if (!filtered.length) el("posts").append(node("p", "Chưa có bài viết.", "muted"));
   for (const post of filtered) {
     const item = node("article", "", "post");
