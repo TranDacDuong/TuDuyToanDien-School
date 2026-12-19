@@ -64,4 +64,16 @@ end;
 $$;
 revoke all on function public.personal_facebook_studio_review(text,uuid,timestamptz,text,jsonb,text) from public;
 grant execute on function public.personal_facebook_studio_review(text,uuid,timestamptz,text,jsonb,text) to anon,authenticated;
+create or replace function public.personal_facebook_quality_guard()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+ if new.status='approved' and old.status is distinct from new.status and new.revision_status in ('queued','running') then
+   raise exception 'Codex đang kiểm duyệt, hãy chờ hoàn thành';
+ end if;
+ return new;
+end;
+$$;
+drop trigger if exists personal_facebook_quality_guard on public.personal_facebook_posts;
+create trigger personal_facebook_quality_guard before update on public.personal_facebook_posts
+ for each row execute function public.personal_facebook_quality_guard();
 commit;
