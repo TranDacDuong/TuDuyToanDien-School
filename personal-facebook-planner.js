@@ -3,7 +3,8 @@
 const $=id=>document.getElementById(id);
 const days=["Thứ 2","Thứ 3","Thứ 4","Thứ 5","Thứ 6","Thứ 7","Chủ nhật"];
 const labels={planned:"Chưa chuẩn bị",prepared:"Đã chuẩn bị yêu cầu",cancelled:"Đã hủy"};
-const bucket="personal-fb-briefs";
+const api=(...args)=>window.facebookLocal(...args);
+let scope;
 let owner,week,types=[],slots=[],items=[],attachments=[],editingPlan=null,editingType=null,busy=false;
 function n(tag,text="",cls=""){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 function button(parent,label,fn,cls="secondary"){const el=n("button",label,cls);el.type="button";el.addEventListener("click",()=>perform(fn));parent.append(el);return el;}
@@ -25,14 +26,11 @@ function fillTypes(select,selected,includeInactive=false){
 async function loadWeek(){
  $("plannerWeek").value=week;
  status("Đang tải kế hoạch...");
- dataResult(await sb.rpc("personal_fb_ensure_plan",{p_week:week}));
- const responses=await Promise.all([
-  sb.from("personal_fb_content_types").select("*").order("name"),
-  sb.from("personal_fb_weekly_slots").select("*").order("weekday"),
-  sb.from("personal_fb_plan_items").select("*").gte("plan_date",week).lte("plan_date",addDays(week,6)).order("publish_time")
- ]);
- [types,slots,items]=responses.map(dataResult);
- attachments=items.length?dataResult(await sb.from("personal_fb_plan_attachments").select("*").in("plan_id",items.map(p=>p.id)).order("created_at")):[];
+ const response=await api("week?week="+encodeURIComponent(week));
+ ({types,slots,items,attachments,scope}=response);
+ $("weeklyTopic").value=scope.topic;$("weeklyGrade").value=scope.grade;
+ $("weeklySource").textContent=scope.lesson_date?"Bài đã ghi nhận ngày "+humanDate(scope.lesson_date):"Chưa có bài Toán mới phù hợp. Có thể nhập tay.";
+ if(response.warning)$("weeklySource").textContent+=" · "+response.warning;
  $("plannerWeekTitle").textContent=humanDate(week)+" – "+humanDate(addDays(week,6));
  renderWeek();renderTypes();renderTemplate();status("Đã tải kế hoạch tuần.");
 }
@@ -47,7 +45,7 @@ function renderWeek(){
    const type=getType(p.type_id),card=n("article","","planner-card "+p.status);
    card.style.borderLeftColor=type?.color||"#185ba9";
    card.append(n("div",(p.publish_time||"").slice(0,5)+" · "+(type?.name||"Loại bài"),"muted"),
-    n("h4",p.topic||type?.description||"Chưa chọn chủ đề"),
+    n("h4",p.topic||(["material","mistake","challenge","recap"].includes(type?.slug)?scope?.topic:"")||type?.description||"Chưa chọn chủ đề"),
     n("span",labels[p.status]||p.status,"badge"));
    const count=attachments.filter(a=>a.plan_id===p.id).length;
    if(count)card.append(n("p",count+" tài liệu kèm theo"));
@@ -89,7 +87,7 @@ function openPlan(item,date){
  fillTypes($("planType"),item?.type_id||types.find(t=>t.slug==="mindup")?.id);
  $("planDate").value=item?.plan_date||date||todayKey();
  $("planDate").disabled=!!item?.slot_id;
- $("planTime").value=(item?.publish_time||"19:30").slice(0,5);
+ $("planTime").value=(item?.publish_time||"20:30").slice(0,5);
  $("planTopic").value=item?.topic||"";$("planInstruction").value=item?.instruction||"";$("planLinks").value=item?.reference_links||"";
  $("planFiles").value="";$("planPromptPreview").hidden=true;$("planPromptPreview").value="";$("cancelPlanTask").hidden=!item;
  $("cancelPlanTask").textContent=item?.status==="cancelled"?"Khôi phục bài":"Hủy bài trong lịch";
@@ -102,14 +100,13 @@ function renderAttachments(){
   button(row,"Tải xuống",()=>downloadFile(a));
   button(row,"Gỡ",async()=>{
     if(!confirm("Gỡ tài liệu "+a.file_name+" khỏi yêu cầu này?"))return;
-    dataResult(await sb.storage.from(bucket).remove([a.storage_path]));
-    dataResult(await sb.from("personal_fb_plan_attachments").delete().eq("id",a.id));
+    await api("remove-file",{id:a.id});
     attachments=attachments.filter(x=>x.id!==a.id);renderAttachments();
   });box.append(row);
  }
 }
 async function downloadFile(a){
- const blob=dataResult(await sb.storage.from(bucket).download(a.storage_path));
+ const blob=await api("file?id="+encodeURIComponent(a.id));
  const url=URL.createObjectURL(blob),link=n("a");link.href=url;link.download=a.file_name;link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 function mime(file){
@@ -120,11 +117,8 @@ async function uploadFiles(item,files){
  for(const file of files){
   const type=mime(file);
   if(!type||file.size<=0||file.size>20*1024*1024)throw Error("Tệp không hợp lệ hoặc vượt 20 MB: "+file.name);
-  const storagePath=owner+"/"+item.id+"/"+crypto.randomUUID()+"."+file.name.split(".").pop().toLowerCase();
-  dataResult(await sb.storage.from(bucket).upload(storagePath,file,{contentType:type,upsert:false}));
-  const result=await sb.from("personal_fb_plan_attachments").insert({plan_id:item.id,storage_path:storagePath,file_name:file.name,mime_type:type,file_size:file.size}).select().single();
-  if(result.error){await sb.storage.from(bucket).remove([storagePath]);throw result.error;}
-  attachments.push(result.data);
+  const attachment=await api("upload?plan="+encodeURIComponent(item.id)+"&name="+encodeURIComponent(file.name),new Blob([file],{type}),true);
+  attachments.push(attachment);
  }
 }
 async function savePlan(){
@@ -133,9 +127,7 @@ async function savePlan(){
  const files=[...$("planFiles").files];
  // Validate all files before changing the plan.
  for(const f of files)if(!mime(f)||f.size<=0||f.size>20*1024*1024)throw Error("Tệp không hợp lệ: "+f.name);
- const result=editingPlan?await sb.from("personal_fb_plan_items").update(fields).eq("id",editingPlan.id).eq("updated_at",editingPlan.updated_at).select().maybeSingle():await sb.from("personal_fb_plan_items").insert(fields).select().single();
- const saved=dataResult(result);
- if(!saved)throw Error("Kế hoạch đã được cập nhật trên máy khác. Hãy mở lại.");
+ const saved=await api("plan",{...fields,id:editingPlan?.id,updated_at:editingPlan?.updated_at});
  editingPlan=saved;
  await uploadFiles(saved,files);
  $("planFiles").value="";renderAttachments();
@@ -147,10 +139,13 @@ async function preparePrompt(){
  if(saved.status==="cancelled")throw Error("Khôi phục bài trước khi chuẩn bị yêu cầu.");
  const type=getType(saved.type_id);
  const files=attachments.filter(a=>a.plan_id===saved.id);
+ const context=await api("context?id="+encodeURIComponent(saved.id));
  const prompt=["NHIỆM VỤ CHATGPT – Facebook cá nhân thầy Trần Đắc Dương, MindUp",
   "Ngày dự kiến: "+humanDate(saved.plan_date)+" "+saved.publish_time.slice(0,5)+" (giờ Việt Nam)",
   "Loại bài: "+type.name,"Sản phẩm: "+type.output_format,"Nguồn: "+type.source_guide,
-  "Chủ đề: "+(saved.topic||"Tự đề xuất phù hợp tiến độ học, cần giải thích căn cứ"),
+  "Chủ đề: "+(saved.topic||context.scope?.topic||"Tự đề xuất phù hợp tiến độ học, cần giải thích căn cứ"),
+  "Chuyên đề tuần: "+(scope?.grade||"")+" "+(scope?.topic||"Chưa xác định"),
+  "Lịch sử bài và chủ đề để kiểm tra trùng lặp (câu chữ, ý nghĩa, chủ đề, tác giả, nguồn và ảnh): "+JSON.stringify(context),
   "Yêu cầu riêng: "+(saved.instruction||"Không có"),"Liên kết: "+(saved.reference_links||"Không có"),
   "Tài liệu phải được người dùng đính kèm trong ChatGPT: "+(files.map(a=>a.file_name).join(", ")||"Không có"),
   "Vòng tạo nội dung: "+type.generation_prompt,
@@ -159,8 +154,7 @@ async function preparePrompt(){
  ].join("\n\n");
  $("planPromptPreview").value=prompt;$("planPromptPreview").hidden=false;
  let copied=false;try{await navigator.clipboard.writeText(prompt);copied=true;}catch{}
- const response=await sb.from("personal_fb_plan_items").update({status:"prepared",updated_at:new Date().toISOString()}).eq("id",saved.id).eq("updated_at",saved.updated_at).select().single();
- editingPlan=dataResult(response);
+ editingPlan=await api("plan",{id:saved.id,status:"prepared",updated_at:saved.updated_at});
  status(copied?"Đã sao chép yêu cầu. Mở ChatGPT Web và đính kèm các tệp đã chọn để gửi.":"Yêu cầu đã chuẩn bị bên dưới. Chọn và sao chép khi cần.",false,"planDialogStatus");
  await loadWeek();
 }
@@ -173,17 +167,16 @@ function openType(t){
 async function saveType(){
  const fields={name:$("typeName").value.trim(),description:$("typeDescription").value.trim(),output_format:$("typeFormat").value.trim(),source_guide:$("typeSource").value.trim(),generation_prompt:$("typeGenerate").value.trim(),review_prompt:$("typeReview").value.trim(),color:$("typeColor").value,active:$("typeActive").checked};
  if(!fields.name)throw Error("Cần tên loại bài.");
- dataResult(editingType?await sb.from("personal_fb_content_types").update(fields).eq("id",editingType.id):await sb.from("personal_fb_content_types").insert({...fields,slug:crypto.randomUUID()}));
+ await api("type",{...fields,id:editingType?.id});
  $("typeDialog").close();await loadWeek();status("Đã lưu loại bài.");
 }
 async function saveTemplate(){
- for(const row of $("weeklyTemplate").querySelectorAll(".template-row")){
-  const fields={type_id:row.querySelector("select").value,publish_time:row.querySelector("input[type=time]").value,enabled:row.querySelector("input[type=checkbox]").checked};
-  dataResult(await sb.from("personal_fb_weekly_slots").update(fields).eq("id",row.dataset.id));
- }
+ const list=[...$("weeklyTemplate").querySelectorAll(".template-row")].map(row=>({id:row.dataset.id,type_id:row.querySelector("select").value,publish_time:row.querySelector("input[type=time]").value,enabled:row.querySelector("input[type=checkbox]").checked}));
+ await api("slots",list);
  await loadWeek();status("Đã lưu lịch mẫu cho các tuần mới.");
 }
 function bind(){
+ $("saveWeeklyTopic").addEventListener("click",()=>perform(async()=>{await api("scope",{id:week,topic:$("weeklyTopic").value,grade:$("weeklyGrade").value});await loadWeek();}));
  $("plannerTab").addEventListener("click",()=>switchView("planner"));
  $("typeTab").addEventListener("click",()=>switchView("types"));
  $("draftTab").addEventListener("click",()=>switchView("draft"));
@@ -198,8 +191,7 @@ function bind(){
  $("cancelPlanTask").addEventListener("click",()=>perform(async()=>{
   if(!editingPlan)return;
   const next=editingPlan.status==="cancelled"?"planned":"cancelled";
-  const r=await sb.from("personal_fb_plan_items").update({status:next,updated_at:new Date().toISOString()}).eq("id",editingPlan.id).eq("updated_at",editingPlan.updated_at).select().single();
-  editingPlan=dataResult(r);$("planDialog").close();await loadWeek();
+  editingPlan=await api("plan",{id:editingPlan.id,status:next,updated_at:editingPlan.updated_at});$("planDialog").close();await loadWeek();
  },"planDialogStatus"));
  $("newContentType").addEventListener("click",()=>openType(null));
  $("closeTypeDialog").addEventListener("click",()=>$("typeDialog").close());

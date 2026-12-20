@@ -1,0 +1,17 @@
+"use strict";
+
+const rows = [
+  ["quote","Châm ngôn học tập","Ảnh châm ngôn và caption 1–3 câu","Sách, phát biểu có nguồn kiểm chứng hoặc câu tự viết không gán tác giả.","Đề xuất 5 câu sâu sắc về học tập, chọn một câu, thiết kế ảnh nhận diện nhất quán.","Kiểm chứng tác giả, ngữ cảnh và nguồn. Kiểm tra trùng câu, ý nghĩa, tác giả, caption và ảnh."],
+  ["material","Tặng tài liệu","PDF, Word, đáp án riêng, ảnh bìa, link Drive sau duyệt","Bài Toán gần nhất, chuyên đề tuần, tài liệu hoặc yêu cầu của giáo viên.","Tạo tài liệu chuyên đề hoặc đề luyện tập sát chương trình, đủ phân hóa, có lời giải. Chuẩn bị ảnh bìa MindUp.","Giải độc lập từng câu, kiểm tra đáp án, phạm vi, độ khó, định dạng và trùng lặp. Chỉ chia sẻ PDF đã duyệt."],
+  ["mistake","Sai lầm thường gặp","Ảnh câu hỏi dễ gây nhầm và lời giải riêng","Chuyên đề và tài liệu thứ Ba; lỗi thực tế nếu giáo viên cung cấp.","Tạo câu hỏi rất đơn giản nhưng có lỗi sai điển hình, đủ điều kiện. Chuẩn bị lời giải để đăng sau.","Kiểm tra đáp án, điều kiện xác định, phản ví dụ. Không dựng lỗi của học sinh thật."],
+  ["challenge","Thử thách tư duy","Ảnh bài toán và lời giải riêng","NRICH, Plus Maths, nguồn đề Toán hợp lệ và chuyên đề tuần.","Tìm ý tưởng bài toán hay, tạo hoặc biến đổi câu hỏi theo chuyên đề tuần, đúng trình độ. Chuẩn bị lời giải độc lập.","Kiểm tra nguồn, quyền sử dụng, điều kiện, nghiệm và trùng ý tưởng; ảnh không tiết lộ đáp án."],
+  ["method","Phương pháp học tập","Giới thiệu ngắn và link bài gốc","Bài viết hoặc nghiên cứu giáo dục có nguồn đáng tin.","Chọn bài gốc phù hợp, giới thiệu ngắn và gắn link trực tiếp; tránh diễn giải dài.","Xác minh link, tác giả, nội dung, giới hạn bằng chứng và tính phù hợp."],
+  ["curiosity","Kiến thức thú vị","Ảnh minh họa, giới thiệu và link nguồn","Plus Maths, NRICH, nguồn khoa học uy tín và ảnh được phép sử dụng.","Tìm ứng dụng thú vị liên quan kiến thức tuần nếu phù hợp, giới thiệu ngắn và dẫn nguồn gốc.","Xác minh sự kiện, công thức, link và nguồn ảnh; tránh sao chép nguyên văn."],
+  ["recap","Tổng kết kiến thức","Ảnh sơ đồ tư duy chuyên đề","Chuyên đề tuần và tài liệu thứ Ba.","Thiết kế sơ đồ tư duy rõ các nhánh kiến thức, công thức, điều kiện và lỗi cần tránh.","Kiểm tra công thức, phạm vi, liên kết các nhánh, khả năng đọc ảnh và chính tả."],
+  ["achievement","Thành tích học sinh","Ảnh thật và caption","Kết quả, điểm kiểm tra và ảnh đã được phép công khai.","Biên tập thông tin thực tế, tôn trọng riêng tư học sinh.","Xác minh kết quả và sự đồng ý công khai."],
+  ["enrollment","Tuyển sinh","Thông báo hoặc poster","Lịch, mức phí, địa điểm, giáo viên đã xác nhận.","Soạn thông báo tuyển sinh theo dữ kiện thật.","Kiểm tra toàn bộ thông tin, không bịa ưu đãi."],
+  ["class_story","Câu chuyện lớp học","Ảnh thật và caption","Ảnh buổi học, ghi chú, chuyện thật được phép chia sẻ.","Biên tập tự nhiên từ thông tin và ảnh giáo viên cung cấp.","Không dựng hội thoại, cảm xúc hoặc sự kiện; kiểm tra quyền riêng tư."],
+  ["mindup","Hoạt động MindUp","Ảnh thật hoặc thông báo","Ảnh trung tâm, cơ sở vật chất, sự kiện và thông tin xác nhận.","Biên tập ngắn gọn, chân thực về hoạt động hoặc thay đổi thực tế.","Xác minh ảnh, sự kiện, thời gian và thông tin công khai."]
+];
+const colors = ["#2074a5","#19744d","#c05b35","#7454aa","#447a83","#9b7532","#265c89","#b18438","#bd6c3d","#416d8f","#367968"];
+module.exports = rows.map(([slug,name,output_format,source_guide,generation_prompt,review_prompt],i) => ({slug,name,description:name,output_format,source_guide,generation_prompt,review_prompt,color:colors[i],active:true}));

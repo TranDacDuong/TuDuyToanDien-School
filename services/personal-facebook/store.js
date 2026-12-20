@@ -1,0 +1,88 @@
+"use strict";
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const templates = require('./templates');
+const shared = new Set(['material','mistake','challenge','recap']);
+const tables = ['types','slots','plans','weeks','attachments','posts'];
+const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function addDays(day, n) { const d=new Date(day+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+function monday(day) { return addDays(day,-((new Date(day+'T12:00:00Z').getUTCDay()+6)%7)); }
+function validDate(day) { return /^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&addDays(day,0)===day; }
+function assert(condition,message) { if (!condition) throw Error(message); }
+const fields = (source,keys) => Object.fromEntries(keys.filter(k=>Object.hasOwn(source,k)).map(k=>[k,source[k]]));
+const normalize = s => String(s||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const genericLesson = name => /^(on\s+(tap|thi|kiem tra)|kiem tra|thi |chua bai|tong on)/i.test(normalize(name));
+function createStore(root) {
+  fs.mkdirSync(root,{recursive:true});
+  const files=path.join(root,'files'); fs.mkdirSync(files,{recursive:true});
+  const db=new DatabaseSync(path.join(root,'editorial.sqlite'));
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+  for(const t of tables) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(json_valid(data)))`);
+  const all=t=>db.prepare(`SELECT data FROM ${t}`).all().map(r=>JSON.parse(r.data));
+  const get=(t,id)=>{const r=db.prepare(`SELECT data FROM ${t} WHERE id=?`).get(id);return r&&JSON.parse(r.data);};
+  const put=(t,obj)=>{db.prepare(`INSERT INTO ${t}(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(obj.id,JSON.stringify(obj));return obj;};
+  const remove=(t,id)=>db.prepare(`DELETE FROM ${t} WHERE id=?`).run(id);
+  function tx(fn){db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}}
+  function seed(){tx(()=>{
+    for(const template of templates) if(!all('types').some(t=>t.slug===template.slug)) put('types',{id:randomUUID(),...template});
+    for(let i=0;i<7;i++) if(!all('slots').some(s=>s.weekday===i+1)) put('slots',{id:randomUUID(),weekday:i+1,type_id:all('types').find(t=>t.slug===templates[i].slug).id,publish_time:'12:00',enabled:true});
+  });}
+  function migrate(data){tx(()=>{
+    for(const t of templates){const old=data.types.find(x=>x.slug===t.slug);if(old)put('types',{...old,...t,id:old.id,active:old.active});}
+    for(const t of data.types)if(!get('types',t.id))put('types',t);
+    for(const s of data.slots)put('slots',{...s,publish_time:s.publish_time.startsWith('19:30')?'12:00':s.publish_time});
+    for(const p of data.plans)put('plans',{...p,publish_time:p.slot_id&&p.publish_time.startsWith('19:30')?'12:00':p.publish_time});
+    for(const p of data.posts)put('posts',p);
+  });seed();}
+  function ensureWeek(day,lessons=[]){
+    assert(validDate(day)&&monday(day)===day,'Ngày đầu tuần không hợp lệ');
+    return tx(()=>{
+      let scope=get('weeks',day);
+      if(!scope||(!scope.manual&&(!scope.topic||genericLesson(scope.topic)))){
+        const used=new Set(all('weeks').map(w=>normalize(w.grade+' '+w.topic)));
+        const eligible=lessons.filter(l=>l.session_date<=today()&&l.session_date<addDays(day,7)&&!genericLesson(l.lesson_name));
+        const lesson=eligible.find(l=>!used.has(normalize(l.grade+' '+l.lesson_name)));
+        scope={id:day,topic:lesson?.lesson_name||'',grade:lesson?.grade||'',lesson_date:lesson?.session_date||'',lesson_id:lesson?.session_id||'',manual:false};put('weeks',scope);
+      }
+      for(const slot of all('slots')){
+        const type=get('types',slot.type_id),date=addDays(day,slot.weekday-1);
+        if(!slot.enabled||!type?.active||all('plans').some(p=>p.slot_id===slot.id&&p.plan_date===date))continue;
+        put('plans',{id:randomUUID(),slot_id:slot.id,plan_date:date,publish_time:slot.publish_time,type_id:type.id,topic:'',instruction:'',reference_links:'',status:'planned',updated_at:new Date().toISOString()});
+      }
+      const items=all('plans').filter(p=>p.plan_date>=day&&p.plan_date<=addDays(day,6)).sort((a,b)=>a.publish_time.localeCompare(b.publish_time));
+      return {scope,types:all('types').sort((a,b)=>a.name.localeCompare(b.name,'vi')),slots:all('slots').sort((a,b)=>a.weekday-b.weekday),items,attachments:all('attachments').filter(a=>items.some(p=>p.id===a.plan_id))};
+    });
+  }
+  function savePlan(input){const old=input.id&&get('plans',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy mở lại.');
+    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status']),id:old?.id||randomUUID(),updated_at:new Date().toISOString()};
+    assert(validDate(p.plan_date)&&/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(p.publish_time)&&get('types',p.type_id),'Ngày, giờ hoặc loại bài không hợp lệ');
+    assert(!old?.slot_id||p.plan_date===old.plan_date,'Không thể đổi ngày của lịch cố định');
+    assert(['planned','prepared','cancelled'].includes(p.status),'Trạng thái không hợp lệ');return put('plans',p);}
+  function saveType(input){const old=input.id&&get('types',input.id);assert(!input.id||old,'Không tìm thấy loại bài');assert(typeof input.name==='string'&&input.name.trim(),'Cần tên loại bài');return put('types',{...old,...fields(input,['name','description','output_format','source_guide','generation_prompt','review_prompt','color','active']),id:old?.id||randomUUID(),slug:old?.slug||randomUUID()});}
+  function saveSlots(list){return tx(()=>list.map(input=>{const old=get('slots',input.id);assert(old&&get('types',input.type_id)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(input.publish_time),'Lịch mẫu không hợp lệ');return put('slots',{...old,...fields(input,['type_id','publish_time','enabled'])});}));}
+  function saveScope(input){assert(validDate(input.id)&&monday(input.id)===input.id,'Tuần không hợp lệ');const old=get('weeks',input.id);assert(old,'Không tìm thấy tuần');return put('weeks',{...old,topic:String(input.topic||'').trim(),grade:String(input.grade||'').trim(),manual:true});}
+  function attach(planId,name,mime,buffer,id=randomUUID()){
+    assert(get('plans',planId),'Không tìm thấy bài');assert(buffer.length>0&&buffer.length<=20*1024*1024,'Tệp vượt giới hạn');
+    assert(/^[a-f0-9-]{36}$/i.test(id)&&/\.(pdf|docx?|jpe?g|png|webp|txt)$/i.test(name),'Tệp không hợp lệ');
+    const dest=path.join(files,id);fs.writeFileSync(dest,buffer,{flag:'wx'});
+    try{return put('attachments',{id,plan_id:planId,file_name:path.basename(name),mime_type:mime,file_size:buffer.length,created_at:new Date().toISOString()});}catch(e){fs.unlinkSync(dest);throw e;}
+  }
+  function history(plan){
+    assert(plan,'Không tìm thấy kế hoạch');const t=get('types',plan.type_id),week=monday(plan.plan_date),scope=get('weeks',week);
+    const material=all('plans').find(p=>p.plan_date===addDays(week,1)&&get('types',p.type_id)?.slug==='material'&&p.status!=='cancelled');
+    return {scope:shared.has(t?.slug)?scope:null,tuesday:material?{topic:material.topic||scope?.topic,instruction:material.instruction,reference_links:material.reference_links,files:all('attachments').filter(a=>a.plan_id===material.id).map(a=>a.file_name)}:null,posts:all('posts').filter(p=>p.status!=='cancelled').map(p=>fields(p,['title','category','content','status','scheduled_at','published_url','reference_links','author','image_note'])),plans:all('plans').filter(p=>p.id!==plan.id&&p.status!=='cancelled'&&p.topic).map(p=>({topic:p.topic,date:p.plan_date,type:get('types',p.type_id)?.name}))};
+  }
+  function savePost(input){
+    const old=input.id&&get('posts',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy tải lại.');
+    assert(!old||old.status!=='published','Bài đã đăng được lưu làm lịch sử.');
+    const p={...old,...fields(input,['title','category','content','reference_links','author','image_note','scheduled_at','published_url','status']),id:old?.id||randomUUID(),kind:old?.kind||'post',created_at:old?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};
+    assert(p.title?.trim()&&p.content?.trim(),'Cần tiêu đề và nội dung');assert(['draft','approved','published','cancelled'].includes(p.status),'Trạng thái không hợp lệ');
+    if(p.status==='published'){const url=new URL(p.published_url);assert(url.protocol==='https:'&&/^(www\.|m\.|web\.)?facebook\.com$/.test(url.hostname),'Cần link Facebook hợp lệ');assert(!old||old.status==='approved','Cần duyệt trước khi xác nhận đăng');p.published_at=new Date().toISOString();}
+    if(old&&['approved','published'].includes(p.status)&&p.content!==old.content)throw Error('Nội dung thay đổi, hãy lưu nháp trước khi duyệt.');
+    return put('posts',p);
+  }
+  return {db,files,all,get,put,remove,seed,migrate,ensureWeek,savePlan,saveType,saveSlots,saveScope,savePost,attach,history};
+}
+module.exports={createStore,today,monday,addDays};
