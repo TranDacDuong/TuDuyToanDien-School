@@ -16,6 +16,14 @@ const normalize=s=>String(s||'').normalize('NFKC').toLocaleLowerCase('vi').repla
 const normalizeQuestion=s=>String(s||'').normalize('NFKC').toLocaleLowerCase('vi').replace(/\s+/g,'').replace(/^(bài|câu)\d+[.:]/,'').replace(/[.?]+$/,'');
 const now=()=>new Date().toISOString();
 function fail(condition,message){if(!condition)throw Error(message);}
+function imageDescription(job,photos){
+  if(photos.length)return photos.length+' ảnh thật do người dùng cung cấp.';
+  if(job.material)return 'Ảnh bìa minh họa từ các câu hỏi của tài liệu đã tạo.';
+  if(job.type.slug==='quote')return 'Ảnh thiết kế chữ châm ngôn, nhận diện MindUp.';
+  if(questionWorkflow(job))return 'Ảnh đề bài, đáp án và lời giải lưu riêng.';
+  if(job.type.slug==='recap')return 'Sơ đồ tư duy các nhánh kiến thức theo chuyên đề.';
+  return 'Ảnh thiết kế chữ từ nội dung đã kiểm duyệt, nhận diện MindUp.';
+}
 function createJobs(store,root,{invoke=runCodex,renderOutput=render}={}){
   const work=path.join(root,'ai-jobs');fs.mkdirSync(work,{recursive:true});
   let running=false;
@@ -62,7 +70,7 @@ function createJobs(store,root,{invoke=runCodex,renderOutput=render}={}){
     let schema,task,search=false;
     if(j.stage==='write'||j.stage==='revise'){
       schema=writer;search=true;task=type.generation_prompt+'\n'+type.source_guide+'\nTạo nguyên bản bài hoàn chỉnh. Kiểm tra cả trùng nguyên văn và ý nghĩa; sử dụng nguồn tin cậy, dẫn URL gốc và nêu thông tin được nguồn hỗ trợ. Không trích quá dài. Không bịa link. Chỉ biên soạn nội dung cấu trúc, công cụ trên laptop sẽ xuất PDF, Word và ảnh sau bước duyệt nội dung. Không tuyên bố đã tạo hoặc đính kèm tệp. '+(j.material?'Tạo đúng số câu, giải từng câu, phân hóa, công thức LaTeX trong $...$ hoặc $$...$$. scope_note chỉ mô tả phạm vi kiến thức.': 'image_title và image_lines là nội dung ảnh (chủ nhật là 3–6 nhánh sơ đồ tư duy có nội dung rõ), caption ngắn. Câu tự viết để author trống. Nếu chưa đủ dữ kiện ghi missing_facts.');
-      if(j.workflow_version>=2)task+='\nQuy trình loại bài: '+(workflows.prompts[type.slug]||'');
+      if(j.workflow_version>=2)task+='\nQuy trình loại bài: '+(workflows.prompts[type.slug]||'')+(type.slug==='quote'?' Chỉ tạo câu chữ châm ngôn, không thiết kế sơ đồ tư duy.':type.slug==='recap'?' Các nhánh sơ đồ chỉ dành cho bài tổng kết.':' Không mô tả hay khẳng định đã tạo hình ảnh thực tế.');
       if(j.stage==='revise')task+='\nSửa toàn bộ lỗi trong bản trước: '+JSON.stringify({draft:j.draft,solver:j.solver,review:j.review});
     }else if(j.stage==='solve'){
       const questions=j.material?j.draft.questions.map((q,i)=>({index:i+1,question_text:q.question_text})):[{index:1,question_text:j.draft.question}];
@@ -79,7 +87,7 @@ function createJobs(store,root,{invoke=runCodex,renderOutput=render}={}){
     fail(value.title.trim()&&value.content.trim(),'Thiếu tiêu đề hoặc caption');
     for(const source of value.sources){let url;try{url=new URL(source.url);}catch{}fail(url?.protocol==='https:'&&!url.username&&!url.password&&source.title.trim()&&source.claim.trim(),'Nguồn phải có URL HTTPS và nội dung chứng minh');}
     if(j.material){fail(value.questions.length===j.spec.count,'Sai số câu');const seen=new Set();for(const q of value.questions){const key=normalize(q.question_text);fail(key&&q.answer.trim()&&q.answer_text.trim()&&q.difficulty>=1&&q.difficulty<=10&&!seen.has(key),'Câu thiếu đề/lời giải, sai độ khó hoặc bị trùng');seen.add(key);}}
-    else {fail(value.image_title.trim()||eventTypes.has(j.type.slug),'Thiếu nội dung ảnh');if(j.type.slug==='recap')fail(value.image_lines.filter(line=>line.trim()).length>=3,'Sơ đồ tư duy cần ít nhất ba nhánh');if(['method','curiosity'].includes(j.type.slug))fail(value.sources.length>0,'Cần nguồn bài gốc');if(j.type.slug==='quote'&&value.author.trim())fail(value.sources.length>0,'Châm ngôn có tác giả phải có nguồn');}
+    else {fail(value.image_title.trim()||eventTypes.has(j.type.slug),'Thiếu nội dung ảnh');if(j.type.slug==='recap'){const count=value.image_lines.filter(line=>line.trim()).length;fail(count>=3&&count<=6,'Sơ đồ tư duy cần từ ba đến sáu nhánh');}if(['method','curiosity'].includes(j.type.slug))fail(value.sources.length>0,'Cần nguồn bài gốc');if(j.type.slug==='method')fail(value.content.trim().split(/\s+/).length<=100,'Phần giới thiệu phương pháp học tập quá dài');if(j.type.slug==='quote'&&value.author.trim())fail(value.sources.length>0,'Châm ngôn có tác giả phải có nguồn');}
     if(questionWorkflow(j))fail(value.question.trim()&&value.answer.trim()&&value.solution.trim()&&value.teaching_point.trim(),'Cần đề, đáp án, lời giải và điểm kiến thức riêng');
     if(j.workflow_version>=2&&j.type.slug==='quote')fail(value.quote.trim()&&(j.details.mode!=='original'||!value.author.trim()),'Cần câu châm ngôn hợp lệ, câu tự viết không gán tác giả');
   }
@@ -107,7 +115,7 @@ function createJobs(store,root,{invoke=runCodex,renderOutput=render}={}){
     const current=store.get('jobs',j.id);if(current.status==='cancelled')return;
     if(!currentPlan(j))throw Error('Yêu cầu đã thay đổi trong khi xuất tệp');
     const content=['method','curiosity'].includes(j.type.slug)&&!j.draft.content.includes(j.draft.sources[0].url)?j.draft.content+'\n\nNguồn: '+j.draft.sources[0].url:j.draft.content;
-    const p={id:j.id,plan_id:j.plan_id,kind:'post',title:j.draft.title,category:j.type.name,content,quote:j.draft.quote||'',author:j.draft.author||'',image_note:j.draft.image_note||'',reference_links:j.draft.sources.map(s=>s.url).join('\n'),sources:j.draft.sources,scheduled_at:j.scheduled_at,status:'draft',review_score:j.review.score,review_rounds:j.rounds.length,review_note:j.review.feedback,created_at:now(),updated_at:now(),material_source:j.material?{spec:j.spec,grade:j.spec.grade,topic:j.spec.topic,questions:j.draft.questions}:null};
+    const p={id:j.id,plan_id:j.plan_id,kind:'post',title:j.draft.title,category:j.type.name,content,quote:j.draft.quote||'',author:j.draft.author||'',image_note:imageDescription(j,realPhotos),reference_links:j.draft.sources.map(s=>s.url).join('\n'),sources:j.draft.sources,scheduled_at:j.scheduled_at,status:'draft',review_score:j.review.score,review_rounds:j.rounds.length,review_note:j.review.feedback,created_at:now(),updated_at:now(),material_source:j.material?{spec:j.spec,grade:j.spec.grade,topic:j.spec.topic,questions:j.draft.questions}:null};
     for(const [kind,file] of Object.entries(output)){const name=j.id+'-'+kind+path.extname(file);fs.copyFileSync(file,path.join(store.files,name));p[kind+'_file']=name;}
     if(j.review.source_checks)p.source_checks=j.review.source_checks;
     if(questionWorkflow(j))Object.assign(p,{question:j.draft.question,answer:j.draft.answer,solution:j.draft.solution,teaching_point:j.draft.teaching_point});
