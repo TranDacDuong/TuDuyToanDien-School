@@ -37,7 +37,12 @@ const server=http.createServer(async(req,res)=>{
       const day=u.searchParams.get('week');let recent=[],warning='';try{recent=await lessons();}catch(e){warning=e.message;}
       return send(res,200,{...store.ensureWeek(day,recent),warning});
     }
-    if(req.method==='GET'&&u.pathname==='/api/history')return send(res,200,store.all('posts'));
+    if(req.method==='GET'&&u.pathname==='/api/history'){
+      const posts=store.all('posts'),filter=u.searchParams.get('status');if(!filter)return send(res,200,posts);
+      if(!['draft','approved','published','cancelled','all'].includes(filter))throw Error('Trạng thái không hợp lệ');
+      const list=posts.filter(p=>filter==='all'||p.status===filter).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),limit=Math.min(100,Math.max(1,Number(u.searchParams.get('limit'))||20)),offset=Math.max(0,Math.floor(Number(u.searchParams.get('offset'))||0));
+      return send(res,200,{posts:list.slice(offset,offset+limit).map(({material_source,...p})=>p),total:list.length,total_all:posts.length});
+    }
     if(req.method==='GET'&&u.pathname==='/api/jobs')return send(res,200,{jobs:jobs.list(),settings:jobs.config(),warnings:jobs.warnings()});
     if(req.method==='GET'&&u.pathname==='/api/lessons')return send(res,200,await lessons());
     if(req.method==='GET'&&u.pathname==='/api/web-prompt')return send(res,200,jobs.webPrompt(u.searchParams.get('id')));
