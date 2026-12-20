@@ -18,7 +18,7 @@
 <p>Lịch, yêu cầu, lịch sử và tệp được lưu trên laptop trung tâm.</p>
 <div id="message" role="status" aria-live="polite">Đang kiểm tra quyền truy cập…</div>
 <section id="workspace" hidden>
-<nav class="planner-tabs" aria-label="Quản lý Facebook cá nhân"><button type="button" id="plannerTab" class="planner-tab active">Lịch tuần & yêu cầu</button><button type="button" id="typeTab" class="planner-tab">Loại bài & lịch mẫu</button><button type="button" id="draftTab" class="planner-tab">Bài đã tạo / duyệt</button></nav>
+<nav class="planner-tabs" aria-label="Quản lý Facebook cá nhân"><button type="button" id="plannerTab" class="planner-tab active">Lịch tuần & yêu cầu</button><button type="button" id="typeTab" class="planner-tab">Loại bài & lịch mẫu</button><button type="button" id="jobTab" class="planner-tab">AI & tài liệu</button><button type="button" id="draftTab" class="planner-tab">Bài đã tạo / duyệt</button></nav>
 <section id="plannerWorkspace">
   <div class="card planner-toolbar">
     <div><h2>Lịch nội dung trong tuần</h2><span id="plannerWeekTitle" class="muted"></span></div>
@@ -41,7 +41,7 @@
   <label for="planLinks">Liên kết tài liệu, nguồn tham khảo</label><textarea id="planLinks" rows="3" placeholder="Mỗi dòng một liên kết hoặc ghi chú nguồn"></textarea>
   <label for="planFiles">Tài liệu kèm theo (PDF, Word, ảnh)</label><input type="file" id="planFiles" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.txt"><p class="muted">Tối đa 20 MB mỗi tệp. Tệp được lưu trên laptop trung tâm.</p>
   <div id="planAttachmentList"></div>
-  <div class="actions"><button type="submit">Lưu yêu cầu</button><button type="button" class="secondary" id="preparePlanPrompt">Sao chép yêu cầu ChatGPT</button><a class="button secondary" href="https://chatgpt.com/" target="_blank" rel="noopener">Mở ChatGPT Web ↗</a><button type="button" class="secondary" id="cancelPlanTask">Hủy bài trong lịch</button></div>
+  <div class="actions"><button type="submit">Lưu yêu cầu</button><button type="button" id="enqueuePlan">AI tạo & kiểm duyệt</button><button type="button" class="secondary" id="preparePlanPrompt">Sao chép yêu cầu ChatGPT</button><a class="button secondary" href="https://chatgpt.com/" target="_blank" rel="noopener">Mở ChatGPT Web ↗</a><button type="button" class="secondary" id="cancelPlanTask">Hủy bài trong lịch</button></div>
   <p id="planDialogStatus" role="status" aria-live="polite"></p><textarea id="planPromptPreview" rows="7" readonly hidden aria-label="Yêu cầu ChatGPT"></textarea>
 </form></dialog>
 <dialog id="typeDialog" class="planner-dialog"><form id="typeForm">

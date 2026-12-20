@@ -77,7 +77,7 @@ function renderTemplate(){
  }
 }
 function switchView(key){
- for(const [name,id,tab] of [["planner","plannerWorkspace","plannerTab"],["types","typesWorkspace","typeTab"],["draft","draftWorkspace","draftTab"]]){
+ for(const [name,id,tab] of [["planner","plannerWorkspace","plannerTab"],["types","typesWorkspace","typeTab"],["draft","draftWorkspace","draftTab"],["jobs","jobsWorkspace","jobTab"]]){
   $(id).hidden=key!==name;$(tab).classList.toggle("active",key===name);
  }
 }
@@ -180,6 +180,8 @@ function bind(){
  $("plannerTab").addEventListener("click",()=>switchView("planner"));
  $("typeTab").addEventListener("click",()=>switchView("types"));
  $("draftTab").addEventListener("click",()=>switchView("draft"));
+ $("jobTab").addEventListener("click",()=>switchView("jobs"));
+ $("enqueuePlan").addEventListener("click",()=>perform(async()=>{const saved=await savePlan();const type=getType(saved.type_id);if(type.slug==='material'){await window.openMaterialJob(saved,scope);return;}const job=await api('job',{plan_id:saved.id});status('Đã xếp hàng AI. Theo dõi trong mục AI & tài liệu.',false,'planDialogStatus');},'planDialogStatus'));
  $("plannerPrev").addEventListener("click",()=>perform(async()=>{week=addDays(week,-7);await loadWeek();}));
  $("plannerNext").addEventListener("click",()=>perform(async()=>{week=addDays(week,7);await loadWeek();}));
  $("plannerToday").addEventListener("click",()=>perform(async()=>{week=monday(todayKey());await loadWeek();}));

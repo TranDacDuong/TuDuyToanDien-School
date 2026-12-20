@@ -18,5 +18,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.13",
     "@playwright/test": "^1.54.2"
+  },
+  "dependencies": {
+    "mathjax": "3.2.2"
   }
 }

@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const templates = require('./templates');
 const shared = new Set(['material','mistake','challenge','recap']);
-const tables = ['types','slots','plans','weeks','attachments','posts'];
+const tables = ['types','slots','plans','weeks','attachments','posts','jobs'];
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function addDays(day, n) { const d=new Date(day+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
 function monday(day) { return addDays(day,-((new Date(day+'T12:00:00Z').getUTCDay()+6)%7)); }
@@ -56,7 +56,7 @@ function createStore(root) {
     });
   }
   function savePlan(input){const old=input.id&&get('plans',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy mở lại.');
-    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status']),id:old?.id||randomUUID(),updated_at:new Date().toISOString()};
+    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status','material_spec']),id:old?.id||randomUUID(),updated_at:new Date().toISOString()};
     assert(validDate(p.plan_date)&&/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(p.publish_time)&&get('types',p.type_id),'Ngày, giờ hoặc loại bài không hợp lệ');
     assert(!old?.slot_id||p.plan_date===old.plan_date,'Không thể đổi ngày của lịch cố định');
     assert(['planned','prepared','cancelled'].includes(p.status),'Trạng thái không hợp lệ');return put('plans',p);}
@@ -72,7 +72,8 @@ function createStore(root) {
   function history(plan){
     assert(plan,'Không tìm thấy kế hoạch');const t=get('types',plan.type_id),week=monday(plan.plan_date),scope=get('weeks',week);
     const material=all('plans').find(p=>p.plan_date===addDays(week,1)&&get('types',p.type_id)?.slug==='material'&&p.status!=='cancelled');
-    return {scope:shared.has(t?.slug)?scope:null,tuesday:material?{topic:material.topic||scope?.topic,instruction:material.instruction,reference_links:material.reference_links,files:all('attachments').filter(a=>a.plan_id===material.id).map(a=>a.file_name)}:null,posts:all('posts').filter(p=>p.status!=='cancelled').map(p=>fields(p,['title','category','content','status','scheduled_at','published_url','reference_links','author','image_note'])),plans:all('plans').filter(p=>p.id!==plan.id&&p.status!=='cancelled'&&p.topic).map(p=>({topic:p.topic,date:p.plan_date,type:get('types',p.type_id)?.name}))};
+    const materialPost=material&&all('posts').find(p=>p.plan_id===material.id&&p.status!=='cancelled'&&p.material_source);
+    return {scope:shared.has(t?.slug)?scope:null,tuesday:material?{topic:material.topic||scope?.topic,instruction:material.instruction,reference_links:material.reference_links,files:all('attachments').filter(a=>a.plan_id===material.id).map(a=>a.file_name),questions:materialPost?.material_source?.questions||[]}:null,posts:all('posts').filter(p=>p.status!=='cancelled').map(p=>fields(p,['title','category','content','status','scheduled_at','published_url','reference_links','author','image_note','quote'])),plans:all('plans').filter(p=>p.id!==plan.id&&p.status!=='cancelled'&&p.topic).map(p=>({topic:p.topic,date:p.plan_date,type:get('types',p.type_id)?.name}))};
   }
   function savePost(input){
     const old=input.id&&get('posts',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy tải lại.');
@@ -83,6 +84,6 @@ function createStore(root) {
     if(old&&['approved','published'].includes(p.status)&&p.content!==old.content)throw Error('Nội dung thay đổi, hãy lưu nháp trước khi duyệt.');
     return put('posts',p);
   }
-  return {db,files,all,get,put,remove,seed,migrate,ensureWeek,savePlan,saveType,saveSlots,saveScope,savePost,attach,history};
+  return {db,files,all,get,put,remove,tx,seed,migrate,ensureWeek,savePlan,saveType,saveSlots,saveScope,savePost,attach,history};
 }
 module.exports={createStore,today,monday,addDays};
