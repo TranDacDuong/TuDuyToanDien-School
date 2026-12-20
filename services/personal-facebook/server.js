@@ -56,4 +56,12 @@ const server=http.createServer(async(req,res)=>{
     return send(res,404,{error:'Không tìm thấy'});
   }catch(e){return send(res,400,{error:e.message});}
 });
-server.listen(port,'127.0.0.1',()=>console.log('MindUp Facebook Local '+origin));
+async function refreshCurrentWeek(){
+  try{store.ensureWeek(monday(today()),await lessons());}
+  catch(error){console.error('Không cập nhật được chuyên đề tuần: '+error.message);}
+}
+server.listen(port,'127.0.0.1',()=>{
+  console.log('MindUp Facebook Local '+origin);
+  void refreshCurrentWeek();
+  setInterval(refreshCurrentWeek,60*60*1000).unref();
+});
