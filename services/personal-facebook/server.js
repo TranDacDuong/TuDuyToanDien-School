@@ -35,12 +35,12 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&u.pathname==='/api/ping')return send(res,200,{ok:true,storage:'SQLite',remote:remote.status().status});
     if(req.method==='GET'&&u.pathname==='/api/week'){
       const day=u.searchParams.get('week');let recent=[],warning='';try{recent=await lessons();}catch(e){warning=e.message;}
-      return send(res,200,{...store.ensureWeek(day,recent),warning});
+      const week=store.ensureWeek(day,recent),list=jobs.list();return send(res,200,{...week,items:week.items.map(p=>{const job=list.find(j=>j.plan_id===p.id);return {...p,ai_status:job?.status,post_id:job?.post_id,post_status:job?.post_status,plan_stale:job?.plan_stale,ai_error:job?.error};}),warning});
     }
     if(req.method==='GET'&&u.pathname==='/api/history'){
       const posts=store.all('posts'),filter=u.searchParams.get('status');if(!filter)return send(res,200,posts);
       if(!['draft','approved','published','cancelled','all'].includes(filter))throw Error('Trạng thái không hợp lệ');
-      const list=posts.filter(p=>filter==='all'||p.status===filter).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))),limit=Math.min(100,Math.max(1,Number(u.searchParams.get('limit'))||20)),offset=Math.max(0,Math.floor(Number(u.searchParams.get('offset'))||0));
+      const focus=u.searchParams.get('post_id'),list=posts.filter(p=>filter==='all'||p.status===filter).sort((a,b)=>Number(b.id===focus)-Number(a.id===focus)||String(b.created_at).localeCompare(String(a.created_at))),limit=Math.min(100,Math.max(1,Number(u.searchParams.get('limit'))||20)),offset=Math.max(0,Math.floor(Number(u.searchParams.get('offset'))||0));
       return send(res,200,{posts:list.slice(offset,offset+limit).map(({material_source,...p})=>p),total:list.length,total_all:posts.length});
     }
     if(req.method==='GET'&&u.pathname==='/api/jobs')return send(res,200,{jobs:jobs.list(),settings:jobs.config(),warnings:jobs.warnings()});
@@ -78,7 +78,7 @@ const server=http.createServer(async(req,res)=>{
     if(u.pathname==='/api/job-action')return send(res,200,jobs.action(input));
     if(u.pathname==='/api/job-web-result')return send(res,200,await jobs.webResult(input));
     if(u.pathname==='/api/ai-settings')return send(res,200,jobs.setConfig(input));
-    if(u.pathname==='/api/remove-file'){const a=store.get('attachments',input.id);if(!a)throw Error('Không tìm thấy tài liệu');store.remove('attachments',a.id);return send(res,200,{ok:true});}
+    if(u.pathname==='/api/remove-file'){store.removeAttachment(input.id);return send(res,200,{ok:true});}
     return send(res,404,{error:'Không tìm thấy'});
   }catch(e){return send(res,400,{error:e.message});}
 });

@@ -3,6 +3,8 @@
 const $=id=>document.getElementById(id);
 const days=["Thứ 2","Thứ 3","Thứ 4","Thứ 5","Thứ 6","Thứ 7","Chủ nhật"];
 const labels={planned:"Chưa chuẩn bị",prepared:"Đã chuẩn bị yêu cầu",cancelled:"Đã hủy"};
+const aiLabels={queued:'Đang xếp hàng',running:'AI đang xử lý',waiting_web:'Chờ kết quả',error:'Lỗi AI',needs_review:'Chưa đạt kiểm duyệt',cancelled:'Đã hủy tác vụ',done:'Chờ duyệt'};
+function planLabel(p){if(p.status==='cancelled')return labels.cancelled;if(p.plan_stale)return 'Yêu cầu đã đổi · cần tạo lại';if(p.ai_status==='done')return {draft:'Chờ duyệt',approved:'Đã duyệt',published:'Đã đăng',cancelled:'Đã hủy bài'}[p.post_status]||'Đã tạo';return aiLabels[p.ai_status]||labels[p.status]||p.status;}
 const api=(...args)=>window.facebookLocal(...args);
 let scope;
 let owner,week,types=[],slots=[],items=[],attachments=[],editingPlan=null,editingType=null,busy=false;
@@ -47,10 +49,12 @@ function renderWeek(){
    card.style.borderLeftColor=type?.color||"#185ba9";
    card.append(n("div",(p.publish_time||"").slice(0,5)+" · "+(type?.name||"Loại bài"),"muted"),
     n("h4",p.topic||(["material","mistake","challenge","recap"].includes(type?.slug)?scope?.topic:"")||type?.description||"Chưa chọn chủ đề"),
-    n("span",labels[p.status]||p.status,"badge"));
+    n("span",planLabel(p),"badge"));
    const count=attachments.filter(a=>a.plan_id===p.id).length;
    if(count)card.append(n("p",count+" tài liệu kèm theo"));
    if(p.instruction)card.append(n("p","Có yêu cầu bổ sung","planner-brief"));
+   if(p.ai_error&&p.ai_status!=='cancelled')card.append(n('p',p.ai_error,'error'));
+   if(p.post_id)button(card,'Xem bài',()=>window.openFacebookPost(p.post_id,p.post_status));
    button(card,p.status==="cancelled"?"Xem / khôi phục":"Mở yêu cầu",()=>openPlan(p));
    cell.append(card);
   }
@@ -200,7 +204,7 @@ function bind(){
  $("plannerNext").addEventListener("click",()=>perform(async()=>{week=addDays(week,7);await loadWeek();}));
  $("plannerToday").addEventListener("click",()=>perform(async()=>{week=monday(todayKey());await loadWeek();}));
  $("plannerWeek").addEventListener("change",()=>perform(async()=>{if(!$("plannerWeek").value)return;week=monday($("plannerWeek").value);await loadWeek();}));
- $("plannerAdd").addEventListener("click",()=>openPlan(null,week));
+ $("plannerAdd").addEventListener("click",()=>openPlan(null,week===monday(todayKey())?todayKey():week));
  $("closePlanDialog").addEventListener("click",()=>{$("planDialog").close();void perform(loadWeek);});
  $("planForm").addEventListener("submit",e=>{e.preventDefault();void perform(savePlan,"planDialogStatus");});
  $("preparePlanPrompt").addEventListener("click",()=>perform(preparePrompt,"planDialogStatus"));
