@@ -313,9 +313,16 @@ run(async () => {
   const profile = await sb.from("users").select("role").eq("id", data.user.id).single();
   if (profile.error) throw profile.error;
   if (profile.data.role !== "admin") throw new Error("Chỉ quản trị viên được truy cập.");
-  await load();
   el("workspace").hidden = false;
-  try { await loadRecentLessons(); } catch(error) { message("Không tải được bài học gần đây: "+error.message,true); }
-
-  setInterval(() => { if (!document.hidden && !editing) run(load); }, 30000);
+  message("Đã kết nối tài khoản quản trị.");
+  await window.PersonalFacebookPlanner?.init(data.user.id);
+  let lessonsLoaded = false;
+  el("draftTab").addEventListener("click", () => run(async () => {
+    await load();
+    if (!lessonsLoaded) {
+      try { await loadRecentLessons(); lessonsLoaded=true; }
+      catch(error) { message("Không tải được bài học gần đây: "+error.message,true); }
+    }
+  }));
+  setInterval(() => { if (!document.hidden && !el("draftWorkspace").hidden && !editing) run(load); }, 30000);
 });
