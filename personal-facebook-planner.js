@@ -9,6 +9,8 @@ const api=(...args)=>window.facebookLocal(...args);
 let scope;
 let owner,week,types=[],slots=[],items=[],attachments=[],editingPlan=null,editingType=null,busy=false;
 let workflowValues={};
+let weeklyDirty=false;
+const sharedSlugs=new Set(['material','mistake','challenge','curiosity','recap']);
 function n(tag,text="",cls=""){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 function button(parent,label,fn,cls="secondary"){const el=n("button",label,cls);el.type="button";el.addEventListener("click",()=>perform(fn));parent.append(el);return el;}
 function status(message,error=false,id="plannerStatus"){const box=$(id);box.textContent=message;box.className=error?"error":"muted";}
@@ -35,15 +37,64 @@ async function loadWeek(){
  $("weeklySource").textContent=scope.lesson_date?"Bài đã ghi nhận ngày "+humanDate(scope.lesson_date):"Chưa có bài Toán mới phù hợp. Có thể nhập tay.";
  if(response.warning)$("weeklySource").textContent+=" · "+response.warning;
  $("plannerWeekTitle").textContent=humanDate(week)+" – "+humanDate(addDays(week,6));
- renderWeek();renderTypes();renderTemplate();status("Đã tải kế hoạch tuần.");
+ renderWeeklyEditor();renderWeek();renderTypes();renderTemplate();weeklyDirty=false;status("Đã tải kế hoạch tuần.");
+}
+function field(parent,label,tag,value='',attrs={}){const wrapper=n('label',label),input=n(tag);Object.assign(input,attrs);input.value=value;wrapper.append(input);parent.append(wrapper);return input;}
+function weeklyStatus(){const count=$('weeklyEditor').querySelectorAll('.weekly-select:checked:not(:disabled)').length;$('weeklySelection').textContent=count+' bài được chọn · AI chỉ bắt đầu khi lưu.';}
+function renderWeeklyEditor(){
+ const box=$('weeklyEditor');box.replaceChildren();
+ for(const p of items.filter(p=>p.slot_id).sort((a,b)=>a.plan_date.localeCompare(b.plan_date))){
+  const type=getType(p.type_id),published=p.post_status==='published',row=n('article','','weekly-row');row.dataset.id=p.id;
+  const header=n('div','','weekly-heading'),title=n('div');title.append(n('h3',days[(new Date(p.plan_date+'T12:00:00Z').getUTCDay()+6)%7]+' · '+type.name),n('span',p.weekly_pending?'Đang chờ tạo bài':planLabel(p),'badge'));
+  const checked=n('input');checked.type='checkbox';checked.className='weekly-select';checked.checked=!published&&p.status!=='cancelled'&&p.weekly_selected!==false;checked.disabled=published||!type.active;const selectLabel=n('label','','planner-check');selectLabel.append(checked,n('span','Tạo bài'));header.append(title,selectLabel);row.append(header);
+  row.append(n('p',type.generation_prompt),n('p',type.output_format,'muted'));
+  if(type.slug==='material')row.append(n('p',({topic:'Tài liệu chuyên đề',practice:'Đề luyện tập',review:'Đề ôn tập'}[p.editorial_details?.focus]||'Tài liệu chuyên đề')+' · '+(p.material_spec?.count??6)+' câu · '+(p.material_spec?.duration??45)+' phút','muted'));
+  if(p.weekly_error||p.ai_error&&p.ai_status!=='cancelled')row.append(n('p',p.weekly_error||p.ai_error,'error'));
+  if(p.post_id)button(row,'Xem bài đã tạo',()=>window.openFacebookPost(p.post_id,p.post_status));
+  if(!published&&type.active){
+   const details=n('details');details.append(n('summary','Chỉnh sửa yêu cầu & tài liệu'));
+   field(details,'Giờ đăng dự kiến','input',p.publish_time.slice(0,5),{type:'time',className:'weekly-time',required:true});
+   if(!sharedSlugs.has(type.slug))field(details,'Chủ đề riêng (nếu có)','input',p.topic||'',{className:'weekly-topic'});
+   field(details,'Yêu cầu bổ sung','textarea',p.instruction||'',{className:'weekly-instruction',rows:3,placeholder:'Thêm yêu cầu cụ thể cho bài này'});
+   field(details,'Nguồn / liên kết tham khảo','textarea',p.reference_links||'',{className:'weekly-links',rows:2});
+   appendWorkflow(details,type,p.editorial_details||{});
+   if(type.slug==='material'){
+    const spec=p.material_spec||{},grid=n('div','','planner-form-grid');
+    field(grid,'Số câu','input',spec.count??6,{type:'number',min:'3',max:'20',required:true,className:'weekly-count'});
+    field(grid,'Thời lượng (phút)','input',spec.duration??45,{type:'number',min:'15',max:'180',required:true,className:'weekly-duration'});details.append(grid);
+    field(details,'Bộ sách / chương trình','input',spec.series||'',{className:'weekly-series'});
+    field(details,'Độ khó','input',spec.level||'Nhận biết, thông hiểu, vận dụng và vận dụng cao',{className:'weekly-level'});
+   }
+   field(details,'Tài liệu kèm theo','input','',{type:'file',multiple:true,accept:'.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.txt',className:'weekly-files'});
+   const existing=n('div');for(const a of attachments.filter(a=>a.plan_id===p.id)){const line=n('div','','planner-attachment');line.append(n('span',a.file_name));button(line,'Tải xuống',()=>downloadFile(a));const remove=n('input');remove.type='checkbox';remove.dataset.removeAttachment=a.id;const removeLabel=n('label','','planner-check');removeLabel.append(remove,n('span','Gỡ khi lưu'));line.append(removeLabel);existing.append(line);}details.append(existing);
+   row.append(details);
+  }
+  box.append(row);
+ }
+ weeklyStatus();
+}
+async function saveWeekly(){
+ const grade=$('weeklyGrade').value,topic=$('weeklyTopic').value.trim();if(!grade||!topic)throw Error('Cần chọn khối và nhập chuyên đề.');
+ const rows=[...$('weeklyEditor').querySelectorAll('.weekly-row')].filter(row=>row.querySelector('.weekly-instruction'));
+ const updates=rows.map(row=>{const p=items.find(item=>item.id===row.dataset.id),get=selector=>row.querySelector(selector)?.value||'',files=[...row.querySelector('.weekly-files').files];
+  for(const f of files)if(!mime(f)||f.size<=0||f.size>20*1024*1024)throw Error('Tệp không hợp lệ hoặc vượt 20 MB: '+f.name);
+  const material_spec=row.querySelector('.weekly-count')?{grade,count:Number(get('.weekly-count')),duration:Number(get('.weekly-duration')),series:get('.weekly-series'),level:get('.weekly-level')}:undefined;
+  return {p,files,remove:[...row.querySelectorAll('[data-remove-attachment]:checked')].map(input=>input.dataset.removeAttachment),change:{id:p.id,updated_at:p.updated_at,selected:row.querySelector('.weekly-select').checked,topic:get('.weekly-topic'),instruction:get('.weekly-instruction'),reference_links:get('.weekly-links'),publish_time:get('.weekly-time'),editorial_details:readWorkflow(row),material_spec}};
+ });
+ const controls=[...$('weeklyForm').querySelectorAll('input,select,textarea,button')].filter(el=>!el.disabled);controls.forEach(el=>el.disabled=true);
+ try{
+  status('Đang lưu yêu cầu và tài liệu trên laptop...');$('weeklySelection').textContent='Đang lưu, vui lòng chờ...';
+  for(const entry of updates){for(const id of entry.remove){await api('remove-file',{id});attachments=attachments.filter(a=>a.id!==id);$('weeklyEditor').querySelector('[data-remove-attachment="'+id+'"]')?.closest('.planner-attachment')?.remove();}await uploadFiles(entry.p,entry.files);}
+  await api('weekly-plan',{id:week,grade,topic,previous_topic:scope.topic,previous_grade:scope.grade,plans:updates.map(entry=>entry.change)});
+  await loadWeek();status('Đã lưu kế hoạch. AI sẽ tạo các bài đã chọn lần lượt.');$('weeklySelection').textContent='Đã lưu. Xem tiến độ trong mục AI & tài liệu.';
+ }catch(e){$('weeklySelection').textContent=e.message;throw e;}finally{controls.forEach(el=>el.disabled=false);}
 }
 function renderWeek(){
- const calendar=$("plannerCalendar");calendar.replaceChildren();
+ const calendar=$("plannerCalendar");calendar.replaceChildren();$('weeklyExtra').hidden=!items.some(p=>!p.slot_id);
  for(let i=0;i<7;i++){
   const date=addDays(week,i),cell=n("div","","planner-day"+(date===todayKey()?" today":""));
   cell.append(n("h3",days[i]+" · "+humanDate(date).slice(0,5)));
-  const rows=items.filter(p=>p.plan_date===date);
-  if(!rows.length)cell.append(n("p","Chưa có bài","muted"));
+  const rows=items.filter(p=>p.plan_date===date&&!p.slot_id);if(!rows.length)continue;
   for(const p of rows){
    const type=getType(p.type_id),card=n("article","","planner-card "+p.status);
    card.style.borderLeftColor=type?.color||"#185ba9";
@@ -99,16 +150,17 @@ function openPlan(item,date){
  $("cancelPlanTask").textContent=item?.status==="cancelled"?"Khôi phục bài":"Hủy bài trong lịch";
  renderAttachments();status("",false,"planDialogStatus");$("planDialog").showModal();
 }
-function renderWorkflow(){
- const box=$("planWorkflowFields"),type=getType($("planType").value),definitions=window.FacebookWorkflows.fields[type?.slug]||[];box.replaceChildren();
+function renderWorkflow(){const box=$("planWorkflowFields");box.replaceChildren();appendWorkflow(box,getType($("planType").value),workflowValues);}
+function appendWorkflow(box,type,values){
+ const definitions=window.FacebookWorkflows.fields[type?.slug]||[];
  for(const [key,label,kind,options] of definitions){const wrapper=n('label',label),input=n(kind==='textarea'?'textarea':kind==='select'?'select':'input');input.dataset.workflowKey=key;
-  if(kind==='select'){for(const [value,text] of options){const option=n('option',text);option.value=value;input.append(option);}input.value=workflowValues[key]||options[0][0];}
-  else if(kind==='checkbox'){input.type='checkbox';input.checked=workflowValues[key]===true;wrapper.className='planner-check';}
-  else{if(kind==='text')input.type='text';else input.rows=3;input.value=workflowValues[key]||'';}
+  if(kind==='select'){for(const [value,text] of options){const option=n('option',text);option.value=value;input.append(option);}input.value=values[key]||options[0][0];}
+  else if(kind==='checkbox'){input.type='checkbox';input.checked=values[key]===true;wrapper.className='planner-check';}
+  else{if(kind==='text')input.type='text';else input.rows=3;input.value=values[key]||'';}
   wrapper.append(input);box.append(wrapper);
  }
 }
-function readWorkflow(){return Object.fromEntries([...$('planWorkflowFields').querySelectorAll('[data-workflow-key]')].map(input=>[input.dataset.workflowKey,input.type==='checkbox'?input.checked:input.value]));}
+function readWorkflow(box=$('planWorkflowFields')){return Object.fromEntries([...box.querySelectorAll('[data-workflow-key]')].map(input=>[input.dataset.workflowKey,input.type==='checkbox'?input.checked:input.value]));}
 function renderAttachments(){
  const box=$("planAttachmentList");box.replaceChildren();
  for(const a of attachments.filter(a=>a.plan_id===editingPlan?.id)){
@@ -194,16 +246,20 @@ async function saveTemplate(){
 }
 function bind(){
  $("planType").addEventListener("change",()=>{workflowValues={};renderWorkflow();});
- $("saveWeeklyTopic").addEventListener("click",()=>perform(async()=>{await api("scope",{id:week,topic:$("weeklyTopic").value,grade:$("weeklyGrade").value});await loadWeek();}));
- $("plannerTab").addEventListener("click",()=>switchView("planner"));
+ $('weeklyForm').addEventListener('input',()=>{weeklyDirty=true;weeklyStatus();});
+ $('weeklyForm').addEventListener('invalid',e=>{const details=e.target.closest('details');if(details)details.open=true;},true);
+ $('weeklyForm').addEventListener('submit',e=>{e.preventDefault();void perform(saveWeekly);});
+ const changeWeek=async(next)=>{if(weeklyDirty&&!confirm('Bạn có thay đổi chưa lưu. Chuyển tuần và bỏ thay đổi?')){$('plannerWeek').value=week;return;}week=next;await loadWeek();};
+ $("plannerTab").addEventListener("click",()=>{switchView("planner");if(!weeklyDirty)void perform(loadWeek);});
  $("typeTab").addEventListener("click",()=>switchView("types"));
  $("draftTab").addEventListener("click",()=>switchView("draft"));
  $("jobTab").addEventListener("click",()=>switchView("jobs"));
  $("enqueuePlan").addEventListener("click",()=>perform(async()=>{const saved=await savePlan();const type=getType(saved.type_id);if(type.slug==='material'){await window.openMaterialJob(saved,scope);return;}const job=await api('job',{plan_id:saved.id});status('Đã xếp hàng AI. Theo dõi trong mục AI & tài liệu.',false,'planDialogStatus');},'planDialogStatus'));
- $("plannerPrev").addEventListener("click",()=>perform(async()=>{week=addDays(week,-7);await loadWeek();}));
- $("plannerNext").addEventListener("click",()=>perform(async()=>{week=addDays(week,7);await loadWeek();}));
- $("plannerToday").addEventListener("click",()=>perform(async()=>{week=monday(todayKey());await loadWeek();}));
- $("plannerWeek").addEventListener("change",()=>perform(async()=>{if(!$("plannerWeek").value)return;week=monday($("plannerWeek").value);await loadWeek();}));
+ $("plannerPrev").addEventListener("click",()=>perform(()=>changeWeek(addDays(week,-7))));
+ $("plannerNext").addEventListener("click",()=>perform(()=>changeWeek(addDays(week,7))));
+ $("plannerToday").addEventListener("click",()=>perform(()=>changeWeek(monday(todayKey()))));
+ $('plannerRefresh').addEventListener('click',()=>perform(()=>changeWeek(week)));
+ $("plannerWeek").addEventListener("change",()=>perform(async()=>{if($("plannerWeek").value)await changeWeek(monday($("plannerWeek").value));}));
  $("plannerAdd").addEventListener("click",()=>openPlan(null,week===monday(todayKey())?todayKey():week));
  $("closePlanDialog").addEventListener("click",()=>{$("planDialog").close();void perform(loadWeek);});
  $("planForm").addEventListener("submit",e=>{e.preventDefault();void perform(savePlan,"planDialogStatus");});

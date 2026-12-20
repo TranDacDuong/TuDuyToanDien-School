@@ -43,7 +43,7 @@ const server=http.createServer(async(req,res)=>{
       const focus=u.searchParams.get('post_id'),list=posts.filter(p=>filter==='all'||p.status===filter).sort((a,b)=>Number(b.id===focus)-Number(a.id===focus)||String(b.created_at).localeCompare(String(a.created_at))),limit=Math.min(100,Math.max(1,Number(u.searchParams.get('limit'))||20)),offset=Math.max(0,Math.floor(Number(u.searchParams.get('offset'))||0));
       return send(res,200,{posts:list.slice(offset,offset+limit).map(({material_source,...p})=>p),total:list.length,total_all:posts.length});
     }
-    if(req.method==='GET'&&u.pathname==='/api/jobs')return send(res,200,{jobs:jobs.list(),settings:jobs.config(),warnings:jobs.warnings()});
+    if(req.method==='GET'&&u.pathname==='/api/jobs')return send(res,200,{jobs:jobs.list(),weeklyWaiting:store.all('plans').filter(p=>p.weekly_pending||p.weekly_error).map(p=>({date:p.plan_date,type:store.get('types',p.type_id)?.name,error:p.weekly_error,pending:p.weekly_pending})),settings:jobs.config(),warnings:jobs.warnings()});
     if(req.method==='GET'&&u.pathname==='/api/lessons')return send(res,200,await lessons());
     if(req.method==='GET'&&u.pathname==='/api/web-prompt')return send(res,200,jobs.webPrompt(u.searchParams.get('id')));
     if(req.method==='GET'&&u.pathname==='/api/context')return send(res,200,store.history(store.get('plans',u.searchParams.get('id'))));
@@ -60,6 +60,7 @@ const server=http.createServer(async(req,res)=>{
     if(u.pathname==='/api/type')return send(res,200,store.saveType(input));
     if(u.pathname==='/api/slots')return send(res,200,store.saveSlots(input));
     if(u.pathname==='/api/scope')return send(res,200,store.saveScope(input));
+    if(u.pathname==='/api/weekly-plan'){const result=store.saveWeekly(input);void jobs.pump();return send(res,200,result);}
     if(u.pathname==='/api/post')return send(res,200,store.savePost(input));
     if(u.pathname==='/api/drive-export'){
       const p=store.get('posts',input.id);if(!p||!['approved','published'].includes(p.status)||!p.pdf_file)throw Error('Cần duyệt tài liệu PDF trước khi xuất lên Drive.');

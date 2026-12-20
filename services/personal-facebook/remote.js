@@ -5,7 +5,7 @@ const crypto=require('node:crypto');
 const {RealtimeClient}=require('@supabase/realtime-js');
 const T=require('../../personal-facebook-transport');
 const allowedGet=new Set(['ping','week','history','jobs','lessons','web-prompt','context','file','post-file']);
-const allowedPost=new Set(['plan','type','slots','scope','post','drive-export','drive-link','job','job-action','job-web-result','ai-settings','upload','remove-file']);
+const allowedPost=new Set(['plan','type','slots','scope','weekly-plan','post','drive-export','drive-link','job','job-action','job-web-result','ai-settings','upload','remove-file']);
 const TTL=10*60*1000;
 
 function createRemote({studio,origin,token}){

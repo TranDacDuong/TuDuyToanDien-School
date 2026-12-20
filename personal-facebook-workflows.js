@@ -2,7 +2,7 @@
 "use strict";
 const fields={
  quote:[['mode','Cách chọn châm ngôn','select',[['auto','AI đề xuất và kiểm nguồn'],['original','Câu tự viết, không gán tác giả'],['provided','Câu do tôi cung cấp']]],['quote','Câu châm ngôn mong muốn','textarea'],['author','Tác giả (nếu biết)','text']],
- material:[['focus','Dạng tài liệu mong muốn','select',[['practice','Đề luyện tập'],['topic','Tài liệu chuyên đề'],['review','Đề ôn tập']]],['focus_note','Phạm vi và cấu trúc cần chú trọng','textarea']],
+ material:[['focus','Dạng tài liệu mong muốn','select',[['topic','Tài liệu chuyên đề'],['practice','Đề luyện tập'],['review','Đề ôn tập']]],['focus_note','Phạm vi và cấu trúc cần chú trọng','textarea']],
  mistake:[['question','Câu hỏi hoặc lỗi sai muốn khai thác','textarea'],['misconception','Lý do học sinh dễ mắc lỗi','textarea']],
  challenge:[['question','Bài toán muốn sử dụng hoặc biến đổi','textarea'],['difficulty','Mức thử thách','select',[['auto','Theo khối lớp'],['medium','Vận dụng'],['advanced','Vận dụng cao']]]],
  method:[['article','Tên bài viết / phương pháp muốn giới thiệu','text'],['audience','Đối tượng người đọc','select',[['students','Học sinh'],['parents','Phụ huynh'],['both','Cả hai']]]],

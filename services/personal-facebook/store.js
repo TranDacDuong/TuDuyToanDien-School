@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const templates = require('./templates');
 const workflows = require('../../personal-facebook-workflows');
-const shared = new Set(['material','mistake','challenge','recap']);
+const shared = new Set(['material','mistake','challenge','curiosity','recap']);
 const tables = ['types','slots','plans','weeks','attachments','posts','jobs'];
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function addDays(day, n) { const d=new Date(day+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
@@ -26,7 +26,7 @@ function createStore(root) {
   const get=(t,id)=>{const r=db.prepare(`SELECT data FROM ${t} WHERE id=?`).get(id);return r&&JSON.parse(r.data);};
   const put=(t,obj)=>{db.prepare(`INSERT INTO ${t}(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).run(obj.id,JSON.stringify(obj));return obj;};
   const remove=(t,id)=>db.prepare(`DELETE FROM ${t} WHERE id=?`).run(id);
-  function tx(fn){db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}}
+  function tx(fn){if(db.isTransaction)return fn();db.exec('BEGIN IMMEDIATE');try{const value=fn();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}}
   function seed(){tx(()=>{
     for(const template of templates) if(!all('types').some(t=>t.slug===template.slug)) put('types',{id:randomUUID(),...template});
     for(let i=0;i<7;i++) if(!all('slots').some(s=>s.weekday===i+1)) put('slots',{id:randomUUID(),weekday:i+1,type_id:all('types').find(t=>t.slug===templates[i].slug).id,publish_time:'12:00',enabled:true});
@@ -58,16 +58,41 @@ function createStore(root) {
     });
   }
   function savePlan(input){const old=input.id&&get('plans',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy mở lại.');
-    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status','material_spec','editorial_details']),id:old?.id||randomUUID(),updated_at:updatedVersion(old?.updated_at)};
+    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status','material_spec','editorial_details','auto_generate']),id:old?.id||randomUUID(),updated_at:updatedVersion(old?.updated_at)};
     assert(validDate(p.plan_date)&&/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(p.publish_time)&&get('types',p.type_id),'Ngày, giờ hoặc loại bài không hợp lệ');
     assert(!old?.slot_id||p.plan_date===old.plan_date,'Không thể đổi ngày của lịch cố định');
     p.editorial_details=workflows.sanitize(get('types',p.type_id).slug,p.editorial_details);
     assert(['planned','prepared','cancelled'].includes(p.status),'Trạng thái không hợp lệ');
     const changed=old&&(['type_id','topic','instruction','reference_links','material_spec'].some(key=>JSON.stringify(old[key]??'')!==JSON.stringify(p[key]??''))||JSON.stringify(workflows.sanitize(get('types',old.type_id)?.slug,old.editorial_details))!==JSON.stringify(p.editorial_details));
-    return tx(()=>{put('plans',p);if(old){for(const post of all('posts').filter(post=>post.plan_id===p.id&&['draft','approved'].includes(post.status))){if(p.status==='cancelled')put('posts',{...post,status:'cancelled',plan_stale:true,updated_at:updatedVersion(post.updated_at)});else if(changed)put('posts',{...post,status:'draft',plan_stale:true,updated_at:updatedVersion(post.updated_at)});else if(p.plan_date!==old.plan_date||p.publish_time!==old.publish_time)put('posts',{...post,scheduled_at:`${p.plan_date}T${p.publish_time.slice(0,5)}:00+07:00`,updated_at:updatedVersion(post.updated_at)});}}return p;});}
+    return tx(()=>{if(changed||p.status==='cancelled'||old?.publish_time!==p.publish_time)p.weekly_pending=false;put('plans',p);if(changed||p.status==='cancelled')invalidateMaterialDependents(p);if(old){for(const post of all('posts').filter(post=>post.plan_id===p.id&&['draft','approved'].includes(post.status))){if(p.status==='cancelled')put('posts',{...post,status:'cancelled',plan_stale:true,updated_at:updatedVersion(post.updated_at)});else if(changed)put('posts',{...post,status:'draft',plan_stale:true,updated_at:updatedVersion(post.updated_at)});else if(p.plan_date!==old.plan_date||p.publish_time!==old.publish_time)put('posts',{...post,scheduled_at:`${p.plan_date}T${p.publish_time.slice(0,5)}:00+07:00`,updated_at:updatedVersion(post.updated_at)});}}return p;});}
   function saveType(input){const old=input.id&&get('types',input.id);assert(!input.id||old,'Không tìm thấy loại bài');assert(typeof input.name==='string'&&input.name.trim(),'Cần tên loại bài');return put('types',{...old,...fields(input,['name','description','output_format','source_guide','generation_prompt','review_prompt','color','active']),id:old?.id||randomUUID(),slug:old?.slug||randomUUID()});}
   function saveSlots(list){return tx(()=>list.map(input=>{const old=get('slots',input.id);assert(old&&get('types',input.type_id)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(input.publish_time),'Lịch mẫu không hợp lệ');return put('slots',{...old,...fields(input,['type_id','publish_time','enabled'])});}));}
-  function saveScope(input){assert(validDate(input.id)&&monday(input.id)===input.id,'Tuần không hợp lệ');const old=get('weeks',input.id);assert(old,'Không tìm thấy tuần');const scope={...old,topic:String(input.topic||'').trim(),grade:String(input.grade||'').trim(),manual:true};return tx(()=>{put('weeks',scope);if(scope.topic!==old.topic||scope.grade!==old.grade){const ids=new Set(all('plans').filter(p=>monday(p.plan_date)===scope.id&&shared.has(get('types',p.type_id)?.slug)).map(p=>p.id));for(const p of all('posts').filter(p=>ids.has(p.plan_id)&&['draft','approved'].includes(p.status)))put('posts',{...p,status:'draft',plan_stale:true,updated_at:updatedVersion(p.updated_at)});}return scope;});}
+  function saveScope(input){assert(validDate(input.id)&&monday(input.id)===input.id,'Tuần không hợp lệ');const old=get('weeks',input.id);assert(old,'Không tìm thấy tuần');const scope={...old,topic:String(input.topic||'').trim(),grade:String(input.grade||'').trim(),manual:true};return tx(()=>{put('weeks',scope);if(scope.topic!==old.topic||scope.grade!==old.grade){const plans=all('plans').filter(p=>monday(p.plan_date)===scope.id&&shared.has(get('types',p.type_id)?.slug));const ids=new Set(plans.map(p=>p.id));for(const p of plans)if(p.weekly_pending)put('plans',{...p,weekly_pending:false});for(const p of all('posts').filter(p=>ids.has(p.plan_id)&&['draft','approved'].includes(p.status)))put('posts',{...p,status:'draft',plan_stale:true,updated_at:updatedVersion(p.updated_at)});}return scope;});}
+  function saveWeekly(input){
+    const old=get('weeks',input.id);
+    assert(old&&old.topic===input.previous_topic&&old.grade===input.previous_grade,'Chuyên đề đã thay đổi. Hãy tải lại tuần.');
+    assert(/^(6|7|8|9|10|11|12)$/.test(String(input.grade))&&String(input.topic||'').trim(),'Cần chọn khối và nhập chuyên đề.');
+    assert(Array.isArray(input.plans)&&input.plans.length<=7&&new Set(input.plans.map(p=>p.id)).size===input.plans.length,'Danh sách bài trong tuần không hợp lệ.');
+    return tx(()=>{
+      const scope=saveScope(input),saved=[];
+      for(const change of input.plans){
+        const p=get('plans',change.id),type=p&&get('types',p.type_id);
+        assert(p?.slot_id&&monday(p.plan_date)===scope.id&&type?.active,'Bài không thuộc lịch tuần đang sửa.');
+        assert(!all('posts').some(post=>post.plan_id===p.id&&post.status==='published'),'Bài đã đăng. Hãy tải lại tuần.');
+        assert(p.updated_at===change.updated_at,'Bài đã thay đổi. Hãy tải lại tuần.');
+        const material_spec=type.slug==='material'?{...change.material_spec,grade:scope.grade}:p.material_spec;
+        if(type.slug==='material')assert(Number.isInteger(material_spec.count)&&material_spec.count>=3&&material_spec.count<=20&&Number.isInteger(material_spec.duration)&&material_spec.duration>=15&&material_spec.duration<=180,'Số câu hoặc thời lượng tài liệu không hợp lệ.');
+        const plan=savePlan({id:p.id,updated_at:p.updated_at,instruction:String(change.instruction||'').trim(),reference_links:String(change.reference_links||'').trim(),topic:shared.has(type.slug)?'':String(change.topic||'').trim(),publish_time:change.publish_time,editorial_details:change.editorial_details,material_spec,status:change.selected?'planned':p.status});
+        saved.push(put('plans',{...plan,auto_generate:false,weekly_selected:change.selected===true,weekly_pending:change.selected===true,weekly_error:''}));
+      }
+      return {scope,plans:saved};
+    });
+  }
+  function invalidateMaterialDependents(plan){
+    if(get('types',plan.type_id)?.slug!=='material'||plan.plan_date!==addDays(monday(plan.plan_date),1))return;
+    const related=new Set(all('plans').filter(p=>monday(p.plan_date)===monday(plan.plan_date)&&['mistake','challenge','recap'].includes(get('types',p.type_id)?.slug)).map(p=>p.id));
+    for(const p of all('posts').filter(p=>related.has(p.plan_id)&&['draft','approved'].includes(p.status)))put('posts',{...p,status:'draft',plan_stale:true,updated_at:updatedVersion(p.updated_at)});
+  }
   function attach(planId,name,mime,buffer,id=randomUUID()){
     assert(get('plans',planId),'Không tìm thấy bài');assert(buffer.length>0&&buffer.length<=20*1024*1024,'Tệp vượt giới hạn');
     assert(/^[a-f0-9-]{36}$/i.test(id)&&/\.(pdf|docx?|jpe?g|png|webp|txt)$/i.test(name),'Tệp không hợp lệ');
@@ -75,7 +100,7 @@ function createStore(root) {
     const dest=path.join(files,id);fs.writeFileSync(dest,buffer,{flag:'wx'});
     try{return tx(()=>{const a=put('attachments',{id,plan_id:planId,file_name:path.basename(name),mime_type:mime,file_size:buffer.length,created_at:new Date().toISOString()});markPlanStale(planId);return a;});}catch(e){fs.unlinkSync(dest);throw e;}
   }
-  function markPlanStale(planId){for(const p of all('posts').filter(p=>p.plan_id===planId&&['draft','approved'].includes(p.status)))put('posts',{...p,status:'draft',plan_stale:true,updated_at:updatedVersion(p.updated_at)});}
+  function markPlanStale(planId){const plan=get('plans',planId);if(plan?.weekly_pending)put('plans',{...plan,weekly_pending:false});if(plan)invalidateMaterialDependents(plan);for(const p of all('posts').filter(p=>p.plan_id===planId&&['draft','approved'].includes(p.status)))put('posts',{...p,status:'draft',plan_stale:true,updated_at:updatedVersion(p.updated_at)});}
   function removeAttachment(id){const a=get('attachments',id);assert(a,'Không tìm thấy tài liệu');tx(()=>{remove('attachments',id);markPlanStale(a.plan_id);});const file=path.join(files,id);if(/^[a-f0-9-]{36}$/i.test(id)&&fs.existsSync(file))fs.unlinkSync(file);}
   function historyPosts(){return all('posts').filter(p=>p.status!=='cancelled'&&!p.plan_stale).map(p=>({...fields(p,['title','category','content','status','scheduled_at','published_url','reference_links','author','image_note','quote','question']),questions:p.material_source?.questions?.map(q=>q.question_text)||[]}));}
   function tuesdayMaterial(plan){
@@ -102,6 +127,6 @@ function createStore(root) {
     if(old?.status==='cancelled'&&p.status==='approved')throw Error('Khôi phục bài về nháp trước khi duyệt.');
     return put('posts',p);
   }
-  return {db,files,all,get,put,remove,tx,seed,migrate,ensureWeek,savePlan,saveType,saveSlots,saveScope,savePost,attach,removeAttachment,history,historyPosts,tuesdayMaterial};
+  return {db,files,all,get,put,remove,tx,seed,migrate,ensureWeek,savePlan,saveType,saveSlots,saveScope,saveWeekly,savePost,attach,removeAttachment,history,historyPosts,tuesdayMaterial};
 }
 module.exports={createStore,today,monday,addDays};

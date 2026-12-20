@@ -91,3 +91,24 @@ test('a high review score cannot approve a draft with an unverified source',asyn
   const engine=createJobs(store,root,{invoke:async({schema})=>{if(!schema.properties.passed)return fakeDraft('method');checks++;return {...review,source_checks:[{url:'https://example.com/article',verified:checks>1,reason:checks>1?'Verified':'Unavailable'}]};},renderOutput:fakeRender});
   const job=engine.enqueue({plan_id:p.id});const completed=await wait(store,job.id);assert.equal(completed.cycle,2);assert.equal(store.get('posts',job.id).source_checks[0].verified,true);await close(store);
 });
+
+test('weekly editing waits for confirmation, queues material before dependent articles and skips unchanged jobs',async()=>{
+  const {root,store}=fixture(),week=store.ensureWeek(monday(today())),calls=[];
+  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{
+    if(schema.properties.questions){calls.push('material');return fakeMaterial();}
+    if(schema.properties.question){calls.push('mistake');assert.match(prompt,/Material question 1/);return {...fakeDraft('mistake'),question:'Weekly unique question',answer:'Private answer',solution:'Solution',teaching_point:'Point'};}
+    if(schema.properties.solutions)return fakeSolve(prompt.includes('Material question')?3:1);
+    if(schema.properties.passed)return review;
+    throw Error('Unexpected AI invocation');
+  },renderOutput:fakeRender});
+  engine.setConfig({enabled:true,hour:'00:00',start_date:today()});engine.schedule();await sleep(10);assert.equal(calls.length,0);
+  function request(){const current=store.ensureWeek(week.scope.id);return {id:current.scope.id,previous_topic:current.scope.topic,previous_grade:current.scope.grade,grade:'9',topic:'Căn thức',plans:current.items.map(p=>{const slug=store.get('types',p.type_id).slug;return {id:p.id,updated_at:p.updated_at,selected:['material','mistake'].includes(slug),publish_time:p.publish_time,instruction:'Test weekly',editorial_details:{},material_spec:slug==='material'?{count:3,duration:15}:undefined};})};}
+  const invalid=request();invalid.plans[invalid.plans.length-1].updated_at='invalid';assert.throws(()=>store.saveWeekly(invalid),/đã thay đổi/);assert.equal(store.get('weeks',week.scope.id).topic,week.scope.topic);assert.equal(store.all('plans').filter(p=>p.weekly_pending).length,0);
+  store.saveWeekly(request());assert.equal(calls.length,0);assert.equal(store.all('plans').filter(p=>p.weekly_pending).length,2);void engine.pump();
+  for(let i=0;i<400&&store.all('jobs').filter(j=>j.status==='done').length<2;i++)await sleep(5);
+  assert.deepEqual(calls,['material','mistake']);assert.equal(store.all('jobs').filter(j=>j.status==='done').length,2);assert.equal(store.all('jobs').find(j=>j.material).details.focus,'topic');
+  store.saveWeekly(request());void engine.pump();await sleep(20);assert.equal(store.all('jobs').length,2);assert.equal(store.all('plans').filter(p=>p.weekly_pending).length,0);
+  const changed=request(),mistake=changed.plans.find(p=>store.get('types',store.get('plans',p.id).type_id).slug==='mistake');mistake.instruction='Chỉ thay yêu cầu bài thứ Tư';store.saveWeekly(changed);void engine.pump();
+  for(let i=0;i<400&&store.all('jobs').length<3;i++)await sleep(5);
+  const latest=store.all('jobs').filter(j=>j.plan_id===mistake.id).sort((a,b)=>b.created_at.localeCompare(a.created_at))[0];await wait(store,latest.id);assert.equal(store.all('jobs').filter(j=>j.material).length,1);assert.deepEqual(calls,['material','mistake','mistake']);await close(store);
+});
