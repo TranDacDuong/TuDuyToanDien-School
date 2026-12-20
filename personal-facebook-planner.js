@@ -6,6 +6,7 @@ const labels={planned:"Chưa chuẩn bị",prepared:"Đã chuẩn bị yêu cầ
 const api=(...args)=>window.facebookLocal(...args);
 let scope;
 let owner,week,types=[],slots=[],items=[],attachments=[],editingPlan=null,editingType=null,busy=false;
+let workflowValues={};
 function n(tag,text="",cls=""){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 function button(parent,label,fn,cls="secondary"){const el=n("button",label,cls);el.type="button";el.addEventListener("click",()=>perform(fn));parent.append(el);return el;}
 function status(message,error=false,id="plannerStatus"){const box=$(id);box.textContent=message;box.className=error?"error":"muted";}
@@ -89,10 +90,21 @@ function openPlan(item,date){
  $("planDate").disabled=!!item?.slot_id;
  $("planTime").value=(item?.publish_time||"20:30").slice(0,5);
  $("planTopic").value=item?.topic||"";$("planInstruction").value=item?.instruction||"";$("planLinks").value=item?.reference_links||"";
+ workflowValues=item?.editorial_details||{};renderWorkflow();
  $("planFiles").value="";$("planPromptPreview").hidden=true;$("planPromptPreview").value="";$("cancelPlanTask").hidden=!item;
  $("cancelPlanTask").textContent=item?.status==="cancelled"?"Khôi phục bài":"Hủy bài trong lịch";
  renderAttachments();status("",false,"planDialogStatus");$("planDialog").showModal();
 }
+function renderWorkflow(){
+ const box=$("planWorkflowFields"),type=getType($("planType").value),definitions=window.FacebookWorkflows.fields[type?.slug]||[];box.replaceChildren();
+ for(const [key,label,kind,options] of definitions){const wrapper=n('label',label),input=n(kind==='textarea'?'textarea':kind==='select'?'select':'input');input.dataset.workflowKey=key;
+  if(kind==='select'){for(const [value,text] of options){const option=n('option',text);option.value=value;input.append(option);}input.value=workflowValues[key]||options[0][0];}
+  else if(kind==='checkbox'){input.type='checkbox';input.checked=workflowValues[key]===true;wrapper.className='planner-check';}
+  else{if(kind==='text')input.type='text';else input.rows=3;input.value=workflowValues[key]||'';}
+  wrapper.append(input);box.append(wrapper);
+ }
+}
+function readWorkflow(){return Object.fromEntries([...$('planWorkflowFields').querySelectorAll('[data-workflow-key]')].map(input=>[input.dataset.workflowKey,input.type==='checkbox'?input.checked:input.value]));}
 function renderAttachments(){
  const box=$("planAttachmentList");box.replaceChildren();
  for(const a of attachments.filter(a=>a.plan_id===editingPlan?.id)){
@@ -122,7 +134,7 @@ async function uploadFiles(item,files){
  }
 }
 async function savePlan(){
- const fields={type_id:$("planType").value,plan_date:$("planDate").value,publish_time:$("planTime").value,topic:$("planTopic").value.trim(),instruction:$("planInstruction").value.trim(),reference_links:$("planLinks").value.trim(),status:editingPlan?.status==="cancelled"?"cancelled":"planned",updated_at:new Date().toISOString()};
+ const fields={type_id:$("planType").value,plan_date:$("planDate").value,publish_time:$("planTime").value,topic:$("planTopic").value.trim(),instruction:$("planInstruction").value.trim(),reference_links:$("planLinks").value.trim(),editorial_details:readWorkflow(),status:editingPlan?.status==="cancelled"?"cancelled":"planned",updated_at:new Date().toISOString()};
  if(!fields.type_id||!fields.plan_date||!fields.publish_time)throw Error("Cần loại bài, ngày và giờ.");
  const files=[...$("planFiles").files];
  // Validate all files before changing the plan.
@@ -147,6 +159,7 @@ async function preparePrompt(){
   "Chuyên đề tuần: "+(scope?.grade||"")+" "+(scope?.topic||"Chưa xác định"),
   "Lịch sử bài và chủ đề để kiểm tra trùng lặp (câu chữ, ý nghĩa, chủ đề, tác giả, nguồn và ảnh): "+JSON.stringify(context),
   "Yêu cầu riêng: "+(saved.instruction||"Không có"),"Liên kết: "+(saved.reference_links||"Không có"),
+  "Chi tiết theo loại bài: "+JSON.stringify(saved.editorial_details||{}),
   "Tài liệu phải được người dùng đính kèm trong ChatGPT: "+(files.map(a=>a.file_name).join(", ")||"Không có"),
   "Vòng tạo nội dung: "+type.generation_prompt,
   "Vòng phản biện độc lập và chỉnh sửa: "+type.review_prompt,
@@ -176,6 +189,7 @@ async function saveTemplate(){
  await loadWeek();status("Đã lưu lịch mẫu cho các tuần mới.");
 }
 function bind(){
+ $("planType").addEventListener("change",()=>{workflowValues={};renderWorkflow();});
  $("saveWeeklyTopic").addEventListener("click",()=>perform(async()=>{await api("scope",{id:week,topic:$("weeklyTopic").value,grade:$("weeklyGrade").value});await loadWeek();}));
  $("plannerTab").addEventListener("click",()=>switchView("planner"));
  $("typeTab").addEventListener("click",()=>switchView("types"));

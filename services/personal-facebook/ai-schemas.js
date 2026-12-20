@@ -5,6 +5,7 @@ const array=items=>({type:'array',items});
 const source=object({title:string,url:string,claim:string});
 const question=object({question_text:string,difficulty:integer,answer:string,answer_text:string});
 const draft=object({title:string,content:string,author:string,quote:string,sources:array(source),image_title:string,image_lines:array(string),image_note:string,missing_facts:array(string)});
+const problem=object({...draft.properties,question:string,answer:string,solution:string,teaching_point:string});
 const material=object({title:string,content:string,scope_note:string,sources:array(source),questions:array(question)});
 const solver=object({solutions:array(object({index:integer,answer:string,solution:string,valid:bool,issue:string})),scope_valid:bool,scope_issues:string});
 const review=object({passed:bool,score:integer,feedback:string,issues:array(string),missing_facts:array(string),duplicate:bool});
@@ -18,4 +19,4 @@ function validate(schema,value,at='result'){
   }else if(schema.type==='integer'?!Number.isInteger(value):schema.type==='boolean'?typeof value!=='boolean':typeof value!==schema.type)throw Error(at+' sai kiểu dữ liệu');
   return value;
 }
-module.exports={draft,material,solver,review,validate};
+module.exports={draft,problem,material,solver,review,validate};

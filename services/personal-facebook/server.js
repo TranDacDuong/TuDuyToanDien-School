@@ -5,12 +5,14 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {createStore,today,monday}=require('./store');
 const {createJobs}=require('./ai-jobs');
+const {createRemote}=require('./remote');
 const root=process.env.PERSONAL_FB_DATA||path.join(process.env.LOCALAPPDATA,'MindUp','FacebookStudio','local-editorial');
 const studio=path.dirname(root);
 const store=createStore(root);store.seed();
 const jobs=createJobs(store,root);
 const repo=path.resolve(__dirname,'../..');
 const port=17390, origin=`http://127.0.0.1:${port}`, token=crypto.randomBytes(32).toString('hex');
+const remote=createRemote({studio,origin,token});
 async function rpc(name,fields={}){
   const cfg=JSON.parse(fs.readFileSync(path.join(studio,'remote-config.json'),'utf8'));
   const bridge=fs.readFileSync(path.join(studio,'data','bridge-token.txt'),'utf8').trim();
@@ -19,21 +21,18 @@ async function rpc(name,fields={}){
 }
 async function body(req,max=1024*1024){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>max)throw Error('Dữ liệu quá lớn');chunks.push(c);}return Buffer.concat(chunks);}
 function send(res,status,data,type='application/json; charset=utf-8'){res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(data):data);}
-function html(){let content=fs.readFileSync(path.join(repo,'personal-facebook.html'),'utf8');content=content.replace(/<script[^>]*><\/script>/g,'').replace('</head>',`<meta name="local-token" content="${token}"><script src="/personal-facebook-planner.js" defer></script><script src="/local-ui.js" defer></script><script src="/jobs-ui.js" defer></script></head>`);
-  content=content.replace('Codex soạn nội dung trên laptop trung tâm. Bạn có thể xem, chỉnh sửa và duyệt từ điện thoại hoặc bất kỳ thiết bị đã đăng nhập MindUp. Sau khi duyệt, mở Facebook để đăng hoặc trả lời và xác nhận bằng liên kết.','Lịch, yêu cầu, lịch sử và tệp được lưu trên laptop trung tâm.');
-  const start=content.indexOf('<section id="draftWorkspace"'),end=content.indexOf('</main>');
-  return content.slice(0,start)+'<section class="card" id="draftWorkspace" hidden><h2>Lịch sử bài viết trên laptop</h2><p id="historyStatus"></p><div id="localHistory"></div></section>'+fs.readFileSync(path.join(__dirname,'jobs.html'),'utf8')+'</section>'+content.slice(end);
-}
+function html(){return fs.readFileSync(path.join(repo,'personal-facebook.html'),'utf8').replace(/<script[^>]*><\/script>/g,'').replace('</head>',`<meta name="local-token" content="${token}"><script src="/personal-facebook-workflows.js" defer></script><script src="/personal-facebook-planner.js" defer></script><script src="/local-ui.js" defer></script><script src="/jobs-ui.js" defer></script></head>`);}
 let lessonCache=[],cachedAt=0;
 async function lessons(){if(Date.now()-cachedAt>60000){lessonCache=await rpc('personal_facebook_recent_math_lessons',{p_days:30,p_limit:150});cachedAt=Date.now();}return lessonCache;}
 const server=http.createServer(async(req,res)=>{
   if(req.headers.host!==`127.0.0.1:${port}`||req.headers.origin&&req.headers.origin!==origin)return send(res,403,{error:'Nguồn truy cập không hợp lệ'});
   try{
     const u=new URL(req.url,origin);
-    if(req.method==='GET'&&u.pathname==='/health')return send(res,200,{app:'MindUp Facebook Local',storage:'SQLite'});
+    if(req.method==='GET'&&u.pathname==='/health')return send(res,200,{app:'MindUp Facebook Local',storage:'SQLite',remote:remote.status()});
     if(req.method==='GET'&&u.pathname==='/')return send(res,200,html(),'text/html; charset=utf-8');
-    if(req.method==='GET'&&['/personal-facebook-planner.js','/local-ui.js','/jobs-ui.js'].includes(u.pathname))return send(res,200,fs.readFileSync(u.pathname.includes('planner')?path.join(repo,'personal-facebook-planner.js'):path.join(__dirname,u.pathname.slice(1))),'text/javascript; charset=utf-8');
+    if(req.method==='GET'&&['/personal-facebook-workflows.js','/personal-facebook-planner.js','/local-ui.js','/jobs-ui.js'].includes(u.pathname))return send(res,200,fs.readFileSync(u.pathname.startsWith('/personal-facebook-')?path.join(repo,u.pathname.slice(1)):path.join(__dirname,u.pathname.slice(1))),'text/javascript; charset=utf-8');
     if(req.headers['x-local-token']!==token)return send(res,403,{error:'Phiên không hợp lệ, hãy tải lại trang'});
+    if(req.method==='GET'&&u.pathname==='/api/ping')return send(res,200,{ok:true,storage:'SQLite',remote:remote.status().status});
     if(req.method==='GET'&&u.pathname==='/api/week'){
       const day=u.searchParams.get('week');let recent=[],warning='';try{recent=await lessons();}catch(e){warning=e.message;}
       return send(res,200,{...store.ensureWeek(day,recent),warning});
@@ -47,7 +46,7 @@ const server=http.createServer(async(req,res)=>{
       const a=store.get('attachments',u.searchParams.get('id'));if(!a)throw Error('Không tìm thấy tài liệu');return send(res,200,fs.readFileSync(path.join(store.files,a.id)),'application/octet-stream');
     }
     if(req.method==='GET'&&u.pathname==='/api/post-file'){
-      const p=store.get('posts',u.searchParams.get('id')),kind=u.searchParams.get('kind');if(!p||!['image','pdf','docx'].includes(kind)||!p[kind+'_file'])throw Error('Không có tệp');return send(res,200,fs.readFileSync(path.join(store.files,p[kind+'_file'])),'application/octet-stream');
+      const p=store.get('posts',u.searchParams.get('id')),kind=u.searchParams.get('kind');if(!p||!['image','pdf','docx'].includes(kind)||!p[kind+'_file'])throw Error('Không có tệp');const index=Number(u.searchParams.get('index')||0),file=kind==='image'&&p.image_files?p.image_files[index]:p[kind+'_file'];if(!file)throw Error('Không có tệp');return send(res,200,fs.readFileSync(path.join(store.files,file)),'application/octet-stream');
     }
     if(req.method!=='POST')return send(res,404,{error:'Không tìm thấy'});
     if(u.pathname==='/api/upload')return send(res,200,store.attach(u.searchParams.get('plan'),u.searchParams.get('name'),req.headers['content-type'],await body(req,20*1024*1024)));
@@ -87,4 +86,5 @@ server.listen(port,'127.0.0.1',()=>{
   void refreshCurrentWeek();
   setInterval(refreshCurrentWeek,60*60*1000).unref();
   void jobs.pump();jobs.schedule();setInterval(jobs.schedule,60000).unref();
+  void remote.connect();setInterval(remote.connect,60000).unref();
 });

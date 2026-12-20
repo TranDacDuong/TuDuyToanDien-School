@@ -40,7 +40,8 @@ async function render(job,dir){
   fs.mkdirSync(dir,{recursive:true});
   const browser=await chromium.launch({executablePath:chrome,headless:true});
   try{const page=await browser.newPage({viewport:{width:1080,height:1080},deviceScaleFactor:1});
-    return job.material?await renderMaterial(page,job.draft,job.spec,dir):await renderPost(page,job.draft,job.type.slug,dir);
+    const draft=job.draft.question?{...job.draft,image_title:job.draft.question,image_lines:[]}:job.type.slug==='quote'&&job.draft.quote?{...job.draft,image_title:job.draft.quote,image_lines:[]}:job.draft;
+    return job.material?await renderMaterial(page,draft,job.spec,dir):await renderPost(page,draft,job.type.slug,dir);
   }finally{await browser.close();}
 }
 module.exports={render};

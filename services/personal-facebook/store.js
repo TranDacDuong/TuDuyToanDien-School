@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const templates = require('./templates');
+const workflows = require('../../personal-facebook-workflows');
 const shared = new Set(['material','mistake','challenge','recap']);
 const tables = ['types','slots','plans','weeks','attachments','posts','jobs'];
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -56,9 +57,10 @@ function createStore(root) {
     });
   }
   function savePlan(input){const old=input.id&&get('plans',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy mở lại.');
-    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status','material_spec']),id:old?.id||randomUUID(),updated_at:new Date().toISOString()};
+    const p={...old,...fields(input,['type_id','plan_date','publish_time','topic','instruction','reference_links','status','material_spec','editorial_details']),id:old?.id||randomUUID(),updated_at:new Date().toISOString()};
     assert(validDate(p.plan_date)&&/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(p.publish_time)&&get('types',p.type_id),'Ngày, giờ hoặc loại bài không hợp lệ');
     assert(!old?.slot_id||p.plan_date===old.plan_date,'Không thể đổi ngày của lịch cố định');
+    p.editorial_details=workflows.sanitize(get('types',p.type_id).slug,p.editorial_details);
     assert(['planned','prepared','cancelled'].includes(p.status),'Trạng thái không hợp lệ');return put('plans',p);}
   function saveType(input){const old=input.id&&get('types',input.id);assert(!input.id||old,'Không tìm thấy loại bài');assert(typeof input.name==='string'&&input.name.trim(),'Cần tên loại bài');return put('types',{...old,...fields(input,['name','description','output_format','source_guide','generation_prompt','review_prompt','color','active']),id:old?.id||randomUUID(),slug:old?.slug||randomUUID()});}
   function saveSlots(list){return tx(()=>list.map(input=>{const old=get('slots',input.id);assert(old&&get('types',input.type_id)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(input.publish_time),'Lịch mẫu không hợp lệ');return put('slots',{...old,...fields(input,['type_id','publish_time','enabled'])});}));}

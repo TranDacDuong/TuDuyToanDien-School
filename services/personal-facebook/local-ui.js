@@ -1,6 +1,6 @@
 "use strict";
-const localToken=document.querySelector('meta[name="local-token"]').content;
-window.facebookLocal=async function(endpoint,input,blob){
+const localToken=document.querySelector('meta[name="local-token"]')?.content;
+if(localToken)window.facebookLocal=async function(endpoint,input,blob){
   const headers={'X-Local-Token':localToken};
   let method='GET',body;
   if(input!==undefined){method='POST';body=blob?input:JSON.stringify(input);headers['Content-Type']=blob?input.type||'application/octet-stream':'application/json';}
@@ -24,13 +24,15 @@ function postEditor(post={}){
 async function history(){
   try{
     const posts=await facebookLocal('history');$('localHistory').replaceChildren();
-    $('historyStatus').textContent=posts.length+' bài và bình luận đã lưu';
+    const filter=$('historyFilter').value,visible=posts.filter(p=>filter==='all'||p.status===filter);$('historyStatus').textContent=visible.length+' bài · '+posts.length+' bản ghi đã lưu trên laptop';
     const add=document.createElement('button');add.textContent='+ Lưu bài';add.onclick=()=>postEditor();$('localHistory').append(add);
-    for(const post of posts.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))){
+    for(const post of visible.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))){
       const article=document.createElement('article');article.className='post';
       for(const [tag,value] of [['h3',post.title],['div',post.status+' · '+(post.category||'')],['p',post.content||'']]){const el=document.createElement(tag);el.textContent=value;article.append(el);}
       if(post.status!=='published'){const edit=document.createElement('button');edit.textContent='Chỉnh sửa / duyệt';edit.onclick=()=>postEditor(post);article.append(edit);}
+      if(post.status==='draft'||post.status==='approved'){const approve=document.createElement('button');approve.textContent=post.status==='draft'?'Duyệt bài':'Thu hồi duyệt';approve.onclick=async()=>{approve.disabled=true;try{await facebookLocal('post',{id:post.id,updated_at:post.updated_at,status:post.status==='draft'?'approved':'draft'});await history();}catch(e){$('historyStatus').textContent=e.message;}finally{approve.disabled=false;}};article.append(approve);}
       if(post.review_score){const p=document.createElement('p');p.className='quality';p.textContent=`AI kiểm duyệt ${post.review_score}/100 · ${post.review_rounds} lượt · ${post.review_note||''}`;article.append(p);}
+      if(post.question){const details=document.createElement('details');const heading=document.createElement('summary');heading.textContent='Câu hỏi và lời giải riêng (không nằm trong caption)';details.append(heading);for(const [label,value] of [['Đề bài',post.question],['Đáp án',post.answer],['Lời giải',post.solution],['Kiến thức cần lưu ý',post.teaching_point]]){const p=document.createElement('p');p.textContent=label+' · '+value;details.append(p);}const copy=document.createElement('button');copy.textContent='Sao chép lời giải';copy.onclick=()=>navigator.clipboard.writeText([post.answer,post.solution,post.teaching_point].filter(Boolean).join('\n\n'));details.append(copy);article.append(details);}
       if(post.image_file){const preview=document.createElement('button');preview.type='button';preview.textContent='Xem ảnh';preview.onclick=async()=>{try{const image=await facebookLocal('post-file?id='+encodeURIComponent(post.id)+'&kind=image');const url=URL.createObjectURL(image);const holder=document.createElement('dialog');holder.className='planner-dialog';const picture=document.createElement('img');picture.src=url;picture.alt=post.title;picture.style.cssText='width:100%;height:auto';const close=document.createElement('button');close.textContent='Đóng';close.onclick=()=>holder.close();holder.append(close,picture);holder.addEventListener('close',()=>{URL.revokeObjectURL(url);holder.remove()});document.body.append(holder);holder.showModal();}catch(e){$('historyStatus').textContent=e.message;}};article.append(preview);}
       for(const kind of ['image','pdf','docx'])if(post[kind+'_file']){const b=document.createElement('button');b.type='button';b.textContent=kind==='pdf'?'Tải PDF':kind==='docx'?'Tải Word':'Tải ảnh';b.onclick=async()=>{try{const file=await facebookLocal('post-file?id='+encodeURIComponent(post.id)+'&kind='+kind);const url=URL.createObjectURL(file);const a=document.createElement('a');a.href=url;a.download=post.id+(kind==='pdf'?'.pdf':kind==='docx'?'.docx':'.jpg');a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){$('historyStatus').textContent=e.message;}};article.append(b);}
       if(post.pdf_file&&['approved','published'].includes(post.status)){
@@ -39,10 +41,15 @@ async function history(){
         if(post.drive_url){const link=document.createElement('a');link.href=post.drive_url;link.textContent='Xem PDF chia sẻ';link.target='_blank';link.rel='noopener';article.append(link);}
       }
       if(post.status==='approved'){const b=document.createElement('button');b.textContent='Sao chép caption';b.onclick=()=>navigator.clipboard.writeText(post.content+(post.drive_url?'\n\nTải tài liệu: '+post.drive_url:''));article.append(b);}
+      if(post.status==='approved'){const link=document.createElement('a');link.href='https://www.facebook.com/';link.target='_blank';link.rel='noopener';link.className='button secondary';link.textContent='Mở Facebook';article.append(link);const posted=document.createElement('button');posted.textContent='Xác nhận đã đăng';posted.onclick=async()=>{const url=prompt('Dán đường dẫn bài đã đăng trên Facebook');if(!url)return;try{await facebookLocal('post',{id:post.id,updated_at:post.updated_at,status:'published',published_url:url});await history();}catch(e){$('historyStatus').textContent=e.message;}};article.append(posted);}
+      if(post.published_url&&/^https:\/\/(www\.|m\.|web\.)?facebook\.com\//i.test(post.published_url)){const link=document.createElement('a');link.href=post.published_url;link.target='_blank';link.rel='noopener';link.textContent='Xem bài đã đăng';article.append(link);}
       $('localHistory').append(article);
     }
   }catch(e){$('historyStatus').textContent=e.message;}
 }
-$('workspace').hidden=false;$('message').textContent='Kho dữ liệu trên laptop đã kết nối.';
-$('draftTab').addEventListener('click',history);
-window.PersonalFacebookPlanner.init('local');
+function start(){
+  $('workspace').hidden=false;$('message').textContent=localToken?'Kho dữ liệu trên laptop đã kết nối.':'Đã kết nối an toàn tới laptop trung tâm.';
+  $('draftTab').addEventListener('click',history);$('historyFilter').addEventListener('change',history);$('refreshHistory').addEventListener('click',history);
+  window.PersonalFacebookPlanner.init('local');
+}
+if(localToken)start();else window.addEventListener('facebook-ready',start,{once:true});

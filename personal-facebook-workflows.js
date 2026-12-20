@@ -1,0 +1,31 @@
+(function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.FacebookWorkflows=value;})(globalThis,function(){
+"use strict";
+const fields={
+ quote:[['mode','Cách chọn châm ngôn','select',[['auto','AI đề xuất và kiểm nguồn'],['original','Câu tự viết, không gán tác giả'],['provided','Câu do tôi cung cấp']]],['quote','Câu châm ngôn mong muốn','textarea'],['author','Tác giả (nếu biết)','text']],
+ material:[['focus','Dạng tài liệu mong muốn','select',[['practice','Đề luyện tập'],['topic','Tài liệu chuyên đề'],['review','Đề ôn tập']]],['focus_note','Phạm vi và cấu trúc cần chú trọng','textarea']],
+ mistake:[['question','Câu hỏi hoặc lỗi sai muốn khai thác','textarea'],['misconception','Lý do học sinh dễ mắc lỗi','textarea']],
+ challenge:[['question','Bài toán muốn sử dụng hoặc biến đổi','textarea'],['difficulty','Mức thử thách','select',[['auto','Theo khối lớp'],['medium','Vận dụng'],['advanced','Vận dụng cao']]]],
+ method:[['article','Tên bài viết / phương pháp muốn giới thiệu','text'],['audience','Đối tượng người đọc','select',[['students','Học sinh'],['parents','Phụ huynh'],['both','Cả hai']]]],
+ curiosity:[['application','Ứng dụng Toán hoặc khoa học muốn tìm hiểu','text'],['source_note','Gợi ý nguồn, xuất xứ ảnh hoặc quyền sử dụng','textarea']],
+ recap:[['branches','Các nhánh kiến thức và công thức cần có','textarea']],
+ achievement:[['facts','Kết quả thật, kỳ kiểm tra, phạm vi được phép nêu','textarea'],['consent','Đã có sự đồng ý phù hợp để công khai ảnh/kết quả','checkbox']],
+ enrollment:[['facts','Lớp, khối, thời gian, địa điểm, học phí đã xác nhận','textarea'],['media','Định dạng','select',[['poster','Poster thông báo'],['photo','Ảnh lớp thật']]]],
+ class_story:[['facts','Tình huống đã xảy ra, chi tiết được phép chia sẻ','textarea'],['consent','Đã có sự đồng ý phù hợp để công khai ảnh/câu chuyện','checkbox']],
+ mindup:[['facts','Hoạt động, địa điểm và thời gian thực tế','textarea'],['media','Định dạng','select',[['photo','Ảnh thực tế'],['notice','Thông báo trên ảnh thiết kế']]]]
+};
+const prompts={
+ quote:'Đề xuất 5 câu ứng viên trong quá trình suy nghĩ, đối chiếu lịch sử, chọn duy nhất một câu mạnh nhất. Nếu người dùng chọn câu tự viết, tuyệt đối không gán tác giả. Nếu dùng câu trích dẫn, xác minh tác giả và nguồn gốc. Caption 1–3 câu.',
+ material:'Tài liệu bám chuyên đề thứ Ba và khối đã chọn; ưu tiên bài tập mới, có đáp án/lời giải tách phần. Ảnh bìa, Word/PDF được xuất trên laptop.',
+ mistake:'Tạo duy nhất một câu hỏi cực đơn giản dễ gây nhầm. question chứa đề đầy đủ; answer và solution lưu riêng để công bố sau. Caption và ảnh câu hỏi không tiết lộ lời giải. Nêu lỗi sai và nguyên nhân ở teaching_point.',
+ challenge:'Tìm nguồn ý tưởng uy tín (NRICH, Plus Maths, đề thi được phép), điều chỉnh theo chuyên đề tuần; question là đề hoàn chỉnh, answer và solution lưu riêng. Caption và ảnh không tiết lộ đáp án.',
+ method:'Giới thiệu một phương pháp cụ thể bằng 1–3 câu ngắn, tối đa khoảng 80 từ; gắn link bài gốc đã kiểm chứng. Không tóm lược dài.',
+ curiosity:'Tìm nguồn khoa học hoặc toán học gốc đáng tin, giải thích một ứng dụng gần chuyên đề tuần. Ghi nguồn thông tin và xuất xứ hình nếu sử dụng ảnh thật.',
+ recap:'Tạo một sơ đồ tư duy trung tâm với 3–6 nhánh kiến thức, công thức và điều kiện; cân đối, dễ đọc trên điện thoại, dùng chuyên đề và tài liệu thứ Ba.',
+ achievement:'Chỉ dùng kết quả và ảnh đã được người dùng cung cấp và xác nhận được phép công khai; không bịa lời nhận xét, xếp hạng hoặc điểm. Tôn trọng riêng tư.',
+ enrollment:'Dựa đúng thông tin lớp, lịch, địa điểm, học phí đã xác nhận. Nếu dạng poster, dùng ảnh thiết kế chữ; không giả ảnh lớp.',
+ class_story:'Dựa trên tình huống và ảnh cung cấp, không sáng tác lời thoại hay cảm xúc. Chỉ dùng thông tin được phép công khai.',
+ mindup:'Dựa trên sự kiện hoặc thông báo thực tế, giữ thông tin ngắn, chính xác; giữ ảnh thật khi chọn ảnh, hoặc thiết kế thông báo chữ khi chọn thông báo.'
+};
+function sanitize(slug,input){const data={};for(const [key,,kind,options] of fields[slug]||[]){const value=input?.[key];if(kind==='checkbox')data[key]=value===true;else if(kind==='select')data[key]=options.some(o=>o[0]===value)?value:options[0][0];else data[key]=String(value||'').trim().slice(0,12000);}return data;}
+return {fields,prompts,sanitize};
+});
