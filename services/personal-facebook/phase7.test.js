@@ -9,7 +9,7 @@ const {createJobs}=require('./ai-jobs');
 const {fields}=require('../../personal-facebook-workflows');
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const review={passed:true,score:98,feedback:'OK',issues:[],missing_facts:[],duplicate:false};
+const review={passed:true,score:98,feedback:'OK',issues:[],missing_facts:[],duplicate:false,source_checks:[]};
 const photo=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLsoAAAAASUVORK5CYII=','base64');
 function fixture(){const root=fs.mkdtempSync(path.join(os.tmpdir(),'mindup-qa7-'));const store=createStore(root);store.seed();return {root,store};}
 function type(store,slug){return store.all('types').find(t=>t.slug===slug);}
@@ -24,7 +24,7 @@ async function close(store){await new Promise(resolve=>setImmediate(resolve));st
 test('all eleven article types have a complete input, generation, review and draft flow',async()=>{
   const {root,store}=fixture();const week=store.ensureWeek('2026-12-21');store.saveScope({id:week.scope.id,topic:'Căn thức',grade:'9'});
   let slug='material';const calls=[];
-  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{if(schema.properties.questions){calls.push('write');return fakeMaterial();}if(schema.properties.question){calls.push('write');return {...fakeDraft(slug),question:'Question '+slug,answer:'Private '+slug,solution:'Solution '+slug,teaching_point:'Point'};}if(schema.properties.solutions){calls.push('solve');assert.ok(!prompt.includes('Private '));return fakeSolve(slug==='material'?3:1);}if(schema.properties.passed){calls.push('review');return review;}calls.push('write');return fakeDraft(slug);},renderOutput:fakeRender});
+  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{if(schema.properties.questions){calls.push('write');return fakeMaterial();}if(schema.properties.question){calls.push('write');return {...fakeDraft(slug),question:'Question '+slug,answer:'Private '+slug,solution:'Solution '+slug,teaching_point:'Point'};}if(schema.properties.solutions){calls.push('solve');assert.ok(!prompt.includes('Private '));return fakeSolve(slug==='material'?3:1);}if(schema.properties.passed){calls.push('review');return {...review,source_checks:fakeDraft(slug).sources.map(s=>({url:s.url,verified:true,reason:'Verified test source'}))};}calls.push('write');return fakeDraft(slug);},renderOutput:fakeRender});
   for(const s of ['material','quote','mistake','challenge','method','curiosity','recap','achievement','enrollment','class_story','mindup']){
     slug=s;assert.ok(fields[s].length);let plan=week.items.find(p=>p.type_id===type(store,s).id);
     if(!plan)plan=newPlan(store,s,{facts:'Confirmed test facts',consent:true,media:s==='enrollment'?'poster':'photo'});
@@ -84,4 +84,10 @@ test('persisted in-progress job recovers after restart; scheduler queues at most
   const queued=engine.enqueue({plan_id:p.id,provider:'web'});store.put('jobs',{...queued,provider:'codex',status:'running'});await close(store);
   const restored=createStore(root),next=createJobs(restored,root,{invoke:async({schema})=>schema.properties.passed?review:fakeDraft('quote'),renderOutput:fakeRender});assert.equal(restored.get('jobs',queued.id).status,'queued');void next.pump();await wait(restored,queued.id);
   restored.put('plans',{...restored.get('plans',p.id),slot_id:'test-slot'});next.setConfig({enabled:true,hour:'00:00',start_date:today()});next.schedule();next.schedule();assert.equal(restored.all('jobs').length,1);await close(restored);
+});
+
+test('a high review score cannot approve a draft with an unverified source',async()=>{
+  const {root,store}=fixture(),p=newPlan(store,'method');let checks=0;
+  const engine=createJobs(store,root,{invoke:async({schema})=>{if(!schema.properties.passed)return fakeDraft('method');checks++;return {...review,source_checks:[{url:'https://example.com/article',verified:checks>1,reason:checks>1?'Verified':'Unavailable'}]};},renderOutput:fakeRender});
+  const job=engine.enqueue({plan_id:p.id});const completed=await wait(store,job.id);assert.equal(completed.cycle,2);assert.equal(store.get('posts',job.id).source_checks[0].verified,true);await close(store);
 });

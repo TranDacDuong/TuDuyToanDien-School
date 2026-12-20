@@ -9,6 +9,7 @@ const problem=object({...draft.properties,question:string,answer:string,solution
 const material=object({title:string,content:string,scope_note:string,sources:array(source),questions:array(question)});
 const solver=object({solutions:array(object({index:integer,answer:string,solution:string,valid:bool,issue:string})),scope_valid:bool,scope_issues:string});
 const review=object({passed:bool,score:integer,feedback:string,issues:array(string),missing_facts:array(string),duplicate:bool});
+const reviewWithSources=object({...review.properties,source_checks:array(object({url:string,verified:bool,reason:string}))});
 function validate(schema,value,at='result'){
   if(schema.type==='object'){
     if(!value||typeof value!=='object'||Array.isArray(value))throw Error(at+' phải là đối tượng');
@@ -19,4 +20,4 @@ function validate(schema,value,at='result'){
   }else if(schema.type==='integer'?!Number.isInteger(value):schema.type==='boolean'?typeof value!=='boolean':typeof value!==schema.type)throw Error(at+' sai kiểu dữ liệu');
   return value;
 }
-module.exports={draft,problem,material,solver,review,validate};
+module.exports={draft,problem,material,solver,review,reviewWithSources,validate};
