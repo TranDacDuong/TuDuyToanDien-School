@@ -37,45 +37,72 @@ async function loadWeek(){
  $("weeklySource").textContent=scope.lesson_date?"Bài đã ghi nhận ngày "+humanDate(scope.lesson_date):"Chưa có bài Toán mới phù hợp. Có thể nhập tay.";
  if(response.warning)$("weeklySource").textContent+=" · "+response.warning;
  $("plannerWeekTitle").textContent=humanDate(week)+" – "+humanDate(addDays(week,6));
- renderWeeklyEditor();renderWeek();renderTypes();renderTemplate();weeklyDirty=false;status("Đã tải kế hoạch tuần.");
+ renderWeeklyEditor();renderTypes();renderTemplate();weeklyDirty=false;status("");
 }
 function field(parent,label,tag,value='',attrs={}){const wrapper=n('label',label),input=n(tag);Object.assign(input,attrs);input.value=value;wrapper.append(input);parent.append(wrapper);return input;}
 function weeklyStatus(){const count=$('weeklyEditor').querySelectorAll('.weekly-select:checked:not(:disabled)').length;$('weeklySelection').textContent=count+' bài được chọn · AI chỉ bắt đầu khi lưu.';}
+function scheduleStatus(p,selected=true){
+ if(!selected&&p.post_status!=='published')return {label:'Bỏ qua',state:'skipped'};
+ if(p.weekly_error||p.ai_status==='error'||p.ai_status==='needs_review')return {label:p.weekly_pending?'Đang chờ tài liệu':'Cần kiểm tra',state:'error'};
+ if(p.weekly_pending)return {label:'Đang chờ AI',state:'queued'};
+ return {label:planLabel(p),state:p.post_status||p.ai_status||p.status};
+}
+function scheduleButton(p,type){
+ const card=n('button','','schedule-post');card.type='button';card.style.setProperty('--post-color',type?.color||'#185aa5');
+ const name=n('span',type?.name||'Bài đăng','schedule-name'),time=n('span',p.publish_time.slice(0,5),'schedule-time'),label=n('span','','schedule-status');card.append(name,time,label);
+ function refresh(selected=true,value=p.publish_time){const state=scheduleStatus(p,selected);label.textContent=state.label;card.dataset.state=state.state;time.textContent=value.slice(0,5);}
+ refresh(p.weekly_selected!==false);return {card,refresh};
+}
 function renderWeeklyEditor(){
  const box=$('weeklyEditor');box.replaceChildren();
- for(const p of items.filter(p=>p.slot_id).sort((a,b)=>a.plan_date.localeCompare(b.plan_date))){
-  const type=getType(p.type_id),published=p.post_status==='published',row=n('article','','weekly-row');row.dataset.id=p.id;
-  const header=n('div','','weekly-heading'),title=n('div');title.append(n('h3',days[(new Date(p.plan_date+'T12:00:00Z').getUTCDay()+6)%7]+' · '+type.name),n('span',p.weekly_pending?'Đang chờ tạo bài':planLabel(p),'badge'));
-  const checked=n('input');checked.type='checkbox';checked.className='weekly-select';checked.checked=!published&&p.status!=='cancelled'&&p.weekly_selected!==false;checked.disabled=published||!type.active;const selectLabel=n('label','','planner-check');selectLabel.append(checked,n('span','Tạo bài'));header.append(title,selectLabel);row.append(header);
-  row.append(n('p',type.generation_prompt),n('p',type.output_format,'muted'));
-  if(type.slug==='material')row.append(n('p',({topic:'Tài liệu chuyên đề',practice:'Đề luyện tập',review:'Đề ôn tập'}[p.editorial_details?.focus]||'Tài liệu chuyên đề')+' · '+(p.material_spec?.count??6)+' câu · '+(p.material_spec?.duration??45)+' phút','muted'));
-  if(p.weekly_error||p.ai_error&&p.ai_status!=='cancelled')row.append(n('p',p.weekly_error||p.ai_error,'error'));
-  if(p.post_id)button(row,'Xem bài đã tạo',()=>window.openFacebookPost(p.post_id,p.post_status));
-  if(!published&&type.active){
-   const details=n('details');details.append(n('summary','Chỉnh sửa yêu cầu & tài liệu'));
-   field(details,'Giờ đăng dự kiến','input',p.publish_time.slice(0,5),{type:'time',className:'weekly-time',required:true});
-   if(!sharedSlugs.has(type.slug))field(details,'Chủ đề riêng (nếu có)','input',p.topic||'',{className:'weekly-topic'});
-   field(details,'Yêu cầu bổ sung','textarea',p.instruction||'',{className:'weekly-instruction',rows:3,placeholder:'Thêm yêu cầu cụ thể cho bài này'});
-   field(details,'Nguồn / liên kết tham khảo','textarea',p.reference_links||'',{className:'weekly-links',rows:2});
-   appendWorkflow(details,type,p.editorial_details||{});
-   if(type.slug==='material'){
-    const spec=p.material_spec||{},grid=n('div','','planner-form-grid');
-    field(grid,'Số câu','input',spec.count??6,{type:'number',min:'3',max:'20',required:true,className:'weekly-count'});
-    field(grid,'Thời lượng (phút)','input',spec.duration??45,{type:'number',min:'15',max:'180',required:true,className:'weekly-duration'});details.append(grid);
-    field(details,'Bộ sách / chương trình','input',spec.series||'',{className:'weekly-series'});
-    field(details,'Độ khó','input',spec.level||'Nhận biết, thông hiểu, vận dụng và vận dụng cao',{className:'weekly-level'});
-   }
-   field(details,'Tài liệu kèm theo','input','',{type:'file',multiple:true,accept:'.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.txt',className:'weekly-files'});
-   const existing=n('div');for(const a of attachments.filter(a=>a.plan_id===p.id)){const line=n('div','','planner-attachment');line.append(n('span',a.file_name));button(line,'Tải xuống',()=>downloadFile(a));const remove=n('input');remove.type='checkbox';remove.dataset.removeAttachment=a.id;const removeLabel=n('label','','planner-check');removeLabel.append(remove,n('span','Gỡ khi lưu'));line.append(removeLabel);existing.append(line);}details.append(existing);
-   row.append(details);
-  }
-  box.append(row);
+ for(let i=0;i<7;i++){
+  const date=addDays(week,i),day=n('section','','week-day'+(date===todayKey()?' today':'')),heading=n('div','','week-day-heading'),rows=n('div','','week-day-posts');
+  heading.append(n('span',days[i],'week-day-title'),n('span',humanDate(date).slice(0,5)));day.append(heading,rows);
+  const plans=items.filter(p=>p.plan_date===date).sort((a,b)=>a.publish_time.localeCompare(b.publish_time));
+  if(!plans.length)rows.append(n('span','—','schedule-empty'));
+  for(const p of plans){const type=getType(p.type_id);if(p.slot_id)rows.append(renderWeeklyPost(p,type));else{const {card}=scheduleButton(p,type);card.onclick=()=>openExtra(p);rows.append(card);}}
+  box.append(day);
  }
  weeklyStatus();
 }
+function renderWeeklyPost(p,type){
+ const published=p.post_status==='published',row=n('article','','weekly-row');row.dataset.id=p.id;
+ const {card,refresh}=scheduleButton(p,type);row.append(card);
+ const dialog=n('dialog','','planner-dialog weekly-detail');const head=n('div','','detail-head'),heading=n('div');heading.append(n('h2',type.name),n('p',humanDate(p.plan_date)+' · '+p.publish_time.slice(0,5),'muted'));head.append(heading);button(head,'Đóng',()=>dialog.close());dialog.append(head);
+ const content=n('div','','detail-content'),switches=n('div','','detail-switch'),request=n('div'),result=n('div');let resultLoaded=false;
+ const requestTab=n('button','Yêu cầu');requestTab.type='button';const postTab=n('button','Bài đã tạo');postTab.type='button';switches.append(requestTab,postTab);content.append(switches,request,result);dialog.append(content);
+ function selectTab(showResult){request.hidden=showResult;result.hidden=!showResult;const footer=dialog.querySelector('.detail-footer');if(footer)footer.hidden=showResult||p.post_status==='published';requestTab.classList.toggle('active',!showResult);postTab.classList.toggle('active',showResult);requestTab.setAttribute('aria-pressed',String(!showResult));postTab.setAttribute('aria-pressed',String(showResult));if(showResult&&!resultLoaded){resultLoaded=true;if(p.post_id)void window.showFacebookPostDetail(result,p.post_id);else result.replaceChildren(n('p',p.weekly_pending?'Bài đang chờ AI xử lý.':'Chưa có nội dung được tạo.','muted'));}}
+ requestTab.onclick=()=>selectTab(false);postTab.onclick=()=>selectTab(true);
+ const checked=n('input');checked.type='checkbox';checked.className='weekly-select';checked.checked=!published&&p.status!=='cancelled'&&p.weekly_selected!==false;checked.disabled=published||!type.active;const selectLabel=n('label','','planner-check');selectLabel.append(checked,n('span','Tạo bài trong tuần này'));if(!published&&type.active)request.append(selectLabel);
+ const defaults=n('div','','default-request');defaults.append(n('strong','Yêu cầu mặc định'),n('p',type.generation_prompt),n('p',type.output_format,'muted'));request.append(defaults);
+ if(p.weekly_error||p.ai_error&&p.ai_status!=='cancelled')request.append(n('p',p.weekly_error||p.ai_error,'error'));
+ if(published||!type.active){if(p.instruction)request.append(n('h3','Yêu cầu đã lưu'),n('p',p.instruction));if(p.reference_links)request.append(n('h3','Nguồn tham khảo'),n('p',p.reference_links));for(const [key,label] of window.FacebookWorkflows.fields[type.slug]||[]){if(p.editorial_details?.[key])request.append(n('p',label+': '+p.editorial_details[key]));}}
+ if(!published&&type.active){
+  const fields=n('div');field(fields,'Giờ đăng dự kiến','input',p.publish_time.slice(0,5),{type:'time',className:'weekly-time',required:true});
+  if(!sharedSlugs.has(type.slug))field(fields,'Chủ đề riêng (nếu có)','input',p.topic||'',{className:'weekly-topic'});
+  field(fields,'Yêu cầu bổ sung','textarea',p.instruction||'',{className:'weekly-instruction',rows:3,placeholder:'Thêm yêu cầu cụ thể cho bài này'});
+  field(fields,'Nguồn / liên kết tham khảo','textarea',p.reference_links||'',{className:'weekly-links',rows:2});
+  appendWorkflow(fields,type,p.editorial_details||{});
+  if(type.slug==='material'){
+   const spec=p.material_spec||{},grid=n('div','','planner-form-grid');
+   field(grid,'Số câu','input',spec.count??6,{type:'number',min:'3',max:'20',required:true,className:'weekly-count'});
+   field(grid,'Thời lượng (phút)','input',spec.duration??45,{type:'number',min:'15',max:'180',required:true,className:'weekly-duration'});fields.append(grid);
+   field(fields,'Bộ sách / chương trình','input',spec.series||'',{className:'weekly-series'});field(fields,'Độ khó','input',spec.level||'Nhận biết, thông hiểu, vận dụng và vận dụng cao',{className:'weekly-level'});
+  }
+  field(fields,'Tài liệu kèm theo','input','',{type:'file',multiple:true,accept:'.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.txt',className:'weekly-files'});
+  const existing=n('div');for(const a of attachments.filter(a=>a.plan_id===p.id)){const line=n('div','','planner-attachment');line.append(n('span',a.file_name));button(line,'Tải xuống',()=>downloadFile(a));const remove=n('input');remove.type='checkbox';remove.dataset.removeAttachment=a.id;const removeLabel=n('label','','planner-check');removeLabel.append(remove,n('span','Gỡ khi lưu'));line.append(removeLabel);existing.append(line);}fields.append(existing);request.append(fields);
+  const footer=n('div','','detail-footer');footer.append(n('p','Yêu cầu được lưu khi bạn nhấn nút tạo bài ở lịch tuần.','muted'));const done=n('button','Xong');done.type='button';done.onclick=()=>dialog.close();footer.append(done);dialog.append(footer);
+  request.addEventListener('input',()=>refresh(checked.checked,fields.querySelector('.weekly-time').value));
+  result.addEventListener('facebook-post-status',event=>{p.post_status=event.detail.status;refresh(checked.checked);if(p.post_status==='published'){row.dataset.locked='true';checked.checked=false;checked.disabled=true;fields.hidden=true;selectLabel.hidden=true;footer.hidden=true;weeklyStatus();}});
+ }
+ card.onclick=()=>{dialog.showModal();resultLoaded=false;selectTab(Boolean(p.post_id));};
+ row.openRequest=()=>{if(!dialog.open)dialog.showModal();selectTab(false);};
+ row.append(dialog);refresh(published||checked.checked);return row;
+}
 async function saveWeekly(){
- const grade=$('weeklyGrade').value,topic=$('weeklyTopic').value.trim();if(!grade||!topic)throw Error('Cần chọn khối và nhập chuyên đề.');
- const rows=[...$('weeklyEditor').querySelectorAll('.weekly-row')].filter(row=>row.querySelector('.weekly-instruction'));
+ const grade=$('weeklyGrade').value,topic=$('weeklyTopic').value.trim();if(!grade||!topic){(grade?$('weeklyTopic'):$('weeklyGrade')).focus();throw Error('Cần chọn khối và nhập chuyên đề.');}
+ const rows=[...$('weeklyEditor').querySelectorAll('.weekly-row')].filter(row=>row.dataset.locked!=='true'&&row.querySelector('.weekly-instruction'));
+ for(const row of rows){const invalid=[...row.querySelectorAll('input,select,textarea')].find(input=>!input.checkValidity());if(invalid){row.openRequest();invalid.reportValidity();return;}}
  const updates=rows.map(row=>{const p=items.find(item=>item.id===row.dataset.id),get=selector=>row.querySelector(selector)?.value||'',files=[...row.querySelector('.weekly-files').files];
   for(const f of files)if(!mime(f)||f.size<=0||f.size>20*1024*1024)throw Error('Tệp không hợp lệ hoặc vượt 20 MB: '+f.name);
   const material_spec=row.querySelector('.weekly-count')?{grade,count:Number(get('.weekly-count')),duration:Number(get('.weekly-duration')),series:get('.weekly-series'),level:get('.weekly-level')}:undefined;
@@ -88,30 +115,6 @@ async function saveWeekly(){
   await api('weekly-plan',{id:week,grade,topic,previous_topic:scope.topic,previous_grade:scope.grade,plans:updates.map(entry=>entry.change)});
   await loadWeek();status('Đã lưu kế hoạch. AI sẽ tạo các bài đã chọn lần lượt.');$('weeklySelection').textContent='Đã lưu. Xem tiến độ trong mục AI & tài liệu.';
  }catch(e){$('weeklySelection').textContent=e.message;throw e;}finally{controls.forEach(el=>el.disabled=false);}
-}
-function renderWeek(){
- const calendar=$("plannerCalendar");calendar.replaceChildren();$('weeklyExtra').hidden=!items.some(p=>!p.slot_id);
- for(let i=0;i<7;i++){
-  const date=addDays(week,i),cell=n("div","","planner-day"+(date===todayKey()?" today":""));
-  cell.append(n("h3",days[i]+" · "+humanDate(date).slice(0,5)));
-  const rows=items.filter(p=>p.plan_date===date&&!p.slot_id);if(!rows.length)continue;
-  for(const p of rows){
-   const type=getType(p.type_id),card=n("article","","planner-card "+p.status);
-   card.style.borderLeftColor=type?.color||"#185ba9";
-   card.append(n("div",(p.publish_time||"").slice(0,5)+" · "+(type?.name||"Loại bài"),"muted"),
-    n("h4",p.topic||(["material","mistake","challenge","recap"].includes(type?.slug)?scope?.topic:"")||type?.description||"Chưa chọn chủ đề"),
-    n("span",planLabel(p),"badge"));
-   const count=attachments.filter(a=>a.plan_id===p.id).length;
-   if(count)card.append(n("p",count+" tài liệu kèm theo"));
-   if(p.instruction)card.append(n("p","Có yêu cầu bổ sung","planner-brief"));
-   if(p.ai_error&&p.ai_status!=='cancelled')card.append(n('p',p.ai_error,'error'));
-   if(p.post_id)button(card,'Xem bài',()=>window.openFacebookPost(p.post_id,p.post_status));
-   button(card,p.status==="cancelled"?"Xem / khôi phục":"Mở yêu cầu",()=>openPlan(p));
-   cell.append(card);
-  }
-  button(cell,"+ Thêm",()=>openPlan(null,date));
-  calendar.append(cell);
- }
 }
 function renderTypes(){
  const box=$("contentTypeList");box.replaceChildren();
@@ -137,8 +140,13 @@ function switchView(key){
   $(id).hidden=key!==name;$(tab).classList.toggle("active",key===name);
  }
 }
+function openExtra(item,date){
+ if(weeklyDirty){if(!confirm('Bạn có thay đổi yêu cầu tuần chưa lưu. Bỏ thay đổi để mở bài phát sinh?'))return;void perform(async()=>{await loadWeek();openPlan(item?items.find(p=>p.id===item.id):null,date);});return;}
+ openPlan(item,date);
+}
 function openPlan(item,date){
  editingPlan=item;
+ $("extraPostDetail").hidden=true;$("extraPostDetail").replaceChildren();$("showExtraPost").hidden=!item?.post_id;
  $("planDialogTitle").textContent=item?"Yêu cầu cho "+humanDate(item.plan_date):"Thêm bài phát sinh";
  fillTypes($("planType"),item?.type_id||types.find(t=>t.slug==="mindup")?.id);
  $("planDate").value=item?.plan_date||date||todayKey();
@@ -247,11 +255,10 @@ async function saveTemplate(){
 function bind(){
  $("planType").addEventListener("change",()=>{workflowValues={};renderWorkflow();});
  $('weeklyForm').addEventListener('input',()=>{weeklyDirty=true;weeklyStatus();});
- $('weeklyForm').addEventListener('invalid',e=>{const details=e.target.closest('details');if(details)details.open=true;},true);
- $('weeklyForm').addEventListener('submit',e=>{e.preventDefault();void perform(saveWeekly);});
+  $('weeklyForm').addEventListener('submit',e=>{e.preventDefault();void perform(saveWeekly);});
  const changeWeek=async(next)=>{if(weeklyDirty&&!confirm('Bạn có thay đổi chưa lưu. Chuyển tuần và bỏ thay đổi?')){$('plannerWeek').value=week;return;}week=next;await loadWeek();};
  $("plannerTab").addEventListener("click",()=>{switchView("planner");if(!weeklyDirty)void perform(loadWeek);});
- $("typeTab").addEventListener("click",()=>switchView("types"));
+ $("typeTab").addEventListener("click",()=>{if(weeklyDirty&&!confirm('Bạn có thay đổi yêu cầu tuần chưa lưu. Bỏ thay đổi để mở cài đặt?'))return;weeklyDirty=false;switchView("types");});
  $("draftTab").addEventListener("click",()=>switchView("draft"));
  $("jobTab").addEventListener("click",()=>switchView("jobs"));
  $("enqueuePlan").addEventListener("click",()=>perform(async()=>{const saved=await savePlan();const type=getType(saved.type_id);if(type.slug==='material'){await window.openMaterialJob(saved,scope);return;}const job=await api('job',{plan_id:saved.id});status('Đã xếp hàng AI. Theo dõi trong mục AI & tài liệu.',false,'planDialogStatus');},'planDialogStatus'));
@@ -260,7 +267,8 @@ function bind(){
  $("plannerToday").addEventListener("click",()=>perform(()=>changeWeek(monday(todayKey()))));
  $('plannerRefresh').addEventListener('click',()=>perform(()=>changeWeek(week)));
  $("plannerWeek").addEventListener("change",()=>perform(async()=>{if($("plannerWeek").value)await changeWeek(monday($("plannerWeek").value));}));
- $("plannerAdd").addEventListener("click",()=>openPlan(null,week===monday(todayKey())?todayKey():week));
+ $("plannerAdd").addEventListener("click",()=>openExtra(null,week===monday(todayKey())?todayKey():week));
+ $("showExtraPost").addEventListener("click",()=>{const container=$("extraPostDetail");container.hidden=false;void window.showFacebookPostDetail(container,editingPlan.post_id);});
  $("closePlanDialog").addEventListener("click",()=>{$("planDialog").close();void perform(loadWeek);});
  $("planForm").addEventListener("submit",e=>{e.preventDefault();void perform(savePlan,"planDialogStatus");});
  $("preparePlanPrompt").addEventListener("click",()=>perform(preparePrompt,"planDialogStatus"));
