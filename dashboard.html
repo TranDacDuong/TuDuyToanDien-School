@@ -420,13 +420,13 @@ iframe { width: 100%; height: 100%; border: none; background: var(--white); }
   font-size: .94rem;
   text-shadow: 0 1px 6px rgba(10,20,40,.16);
 }
-.ops-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ops-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .ops-kpi {
   padding: 16px 18px; border-radius: 20px; background: rgba(255,255,255,.94);
   border: 1px solid rgba(15,31,61,.08); box-shadow: 0 14px 30px rgba(15,31,61,.06);
 }
 .ops-kpi-label { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-light); }
-.ops-kpi-value { margin-top: 10px; font-size: 1.9rem; font-weight: 800; color: var(--navy); }
+.ops-kpi-value { margin-top: 10px; font-size: clamp(1.1rem, 2.3vw, 1.9rem); font-weight: 800; color: var(--navy); overflow-wrap: anywhere; }
 .ops-kpi-sub { margin-top: 7px; color: var(--ink-mid); font-size: .78rem; line-height: 1.45; }
 .ops-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(340px, .9fr); gap: 14px; }
 .ops-grid.two-up { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1065,6 +1065,11 @@ iframe { width: 100%; height: 100%; border: none; background: var(--white); }
           <div class="ops-kpi-sub" id="opsRevenueSub">Đang tải dữ liệu tháng này...</div>
         </div>
         <div class="ops-kpi">
+          <div class="ops-kpi-label" id="opsAnnualRevenueLabel">Doanh thu học phí năm</div>
+          <div class="ops-kpi-value" id="opsAnnualRevenueValue">—</div>
+          <div class="ops-kpi-sub" id="opsAnnualRevenueSub">Đang tải dữ liệu...</div>
+        </div>
+        <div class="ops-kpi">
           <div class="ops-kpi-label">Học sinh mới / Tổng</div>
           <div class="ops-kpi-value" id="opsStudentGrowthValue">0 / 0</div>
           <div class="ops-kpi-sub" id="opsStudentGrowthSub">Đang tải dữ liệu học sinh...</div>
@@ -1223,7 +1228,7 @@ iframe { width: 100%; height: 100%; border: none; background: var(--white); }
 <script src="dashboard-auth.js?v=20261023-profile-recovery2"></script>
 <script src="tuition-discounts.js?v=20261118-trial-billing"></script>
 <script src="tuition-calculation.js?v=20261215-confirmed-attendance"></script>
-<script src="dashboard_ops.js?v=20261201-rate-history"></script>
+<script src="dashboard_ops.js?v=20261220-annual-revenue"></script>
 <script src="dashboard-action-summary.js?v=20261016-zalo-sync"></script>
 <script src="staff-message-dock.js?v=20261017-mobile-menu"></script>
 <script>

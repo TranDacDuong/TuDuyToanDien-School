@@ -485,6 +485,13 @@
         ? thisMonth
         : revenueMonths[revenueMonths.length - 1] || thisMonth;
       const displayRevenue = revenueByMonth[displayRevenueMonth] || { due: 0, paid: 0 };
+      const currentYear = thisMonth.slice(0, 4);
+      const annualRevenue = keys
+        .filter(key => key.startsWith(`${currentYear}-`) && key <= thisMonth)
+        .reduce((total, key) => ({
+          due: total.due + revenueByMonth[key].due,
+          paid: total.paid + revenueByMonth[key].paid,
+        }), { due: 0, paid: 0 });
       const newStudentsThisMonth = students.filter(item => String(item.created_at || "").slice(0, 10) >= thisMonthStart && String(item.created_at || "").slice(0, 10) <= thisMonthEnd).length;
 
       setText("opsRevenueValue", `${money(displayRevenue.paid)} / ${money(displayRevenue.due)}`);
@@ -494,6 +501,9 @@
           ? `Tháng ${monthLabel(displayRevenueMonth)} • đã thu ${pct((displayRevenue.paid / displayRevenue.due) * 100)} doanh thu`
           : "Chưa có dữ liệu học phí"
       );
+      setText("opsAnnualRevenueLabel", `Doanh thu học phí năm ${currentYear}`);
+      setText("opsAnnualRevenueValue", money(annualRevenue.due));
+      setText("opsAnnualRevenueSub", `Đã thu ${money(annualRevenue.paid)}${annualRevenue.due ? ` · ${pct(annualRevenue.paid / annualRevenue.due * 100)}` : ""}`);
       setText("opsStudentGrowthValue", `${newStudentsThisMonth} / ${students.length}`);
       setText("opsStudentGrowthSub", "Học sinh mới tháng này / tổng học sinh");
       setText("opsActiveClassCount", String(classes.length));
@@ -520,6 +530,8 @@
       classScoreCards([...classScoreMap.values()].map(item => ({ ...item, avg: item.total / item.count })));
     } catch (error) {
       console.warn("loadAdminOps failed", error);
+      setText("opsAnnualRevenueValue", "—");
+      setText("opsAnnualRevenueSub", "Không tải được dữ liệu học phí");
       ["opsRevenueChart", "opsStudentFlowChart", "opsAbsenceChart", "opsScoreChart"].forEach(id => {
         const el = byId(id);
         if (el) el.innerHTML = '<div class="ops-empty">Không tải được dữ liệu dashboard lúc này.</div>';
