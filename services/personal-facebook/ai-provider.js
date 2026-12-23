@@ -30,11 +30,11 @@ async function runCodex({prompt,schema,workDir,images=[],search=false}){
   });
   return JSON.parse(fs.readFileSync(resultPath,'utf8'));
 }
-async function generateCodexImage({question,workDir,feedback=''}){
+async function generateCodexImage({question,workDir,feedback='',heading='Em có mắc lỗi này không?'}){
   const started=Date.now();
   const result=await runCodex({workDir,schema:{type:'object',properties:{image_path:{type:'string'},error:{type:'string'}},required:['image_path','error'],additionalProperties:false},prompt:[
     'Gọi công cụ tạo ảnh tích hợp image_gen để sinh trực tiếp một ảnh raster mới. Không dùng HTML, SVG, canvas, ảnh chụp từ mã, công cụ vẽ lập trình hoặc ảnh tải từ mạng. Trả đường dẫn tuyệt đối của ảnh thật vừa được công cụ lưu vào generated_images. Nếu công cụ không khả dụng, để image_path trống và ghi lỗi.',
-    'Thiết kế ảnh vuông, nền trắng trơn, chữ đen, kiểu chữ rõ ràng, khoảng trắng rộng. Chỉ có dòng nhỏ “Em có mắc lỗi này không?” và nguyên văn đề bài bên dưới, trình bày công thức đúng ký hiệu toán học. Không thêm màu sắc, họa tiết, logo, đáp án, lời giải hoặc gợi ý.',
+    'Thiết kế ảnh vuông, nền trắng trơn, chữ đen, kiểu chữ rõ ràng, khoảng trắng rộng. Chỉ có dòng nhỏ '+JSON.stringify(heading)+' và nguyên văn đề bài bên dưới, trình bày công thức đúng ký hiệu toán học. Không thêm màu sắc, họa tiết, logo, đáp án, lời giải hoặc gợi ý.',
     'Đề bài chính xác (LaTeX phải được hiển thị thành công thức, không in mã LaTeX): '+JSON.stringify(question),
     feedback?'Sửa lỗi ảnh trước: '+feedback:''
   ].filter(Boolean).join('\n\n')});
