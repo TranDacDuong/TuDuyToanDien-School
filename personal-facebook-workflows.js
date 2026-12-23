@@ -18,7 +18,7 @@ const prompts={
  material:'Tài liệu bám chuyên đề thứ Ba và khối đã chọn; ưu tiên bài tập mới, có đáp án/lời giải tách phần. Ảnh bìa, Word/PDF được xuất trên laptop.',
  mistake:'Tạo duy nhất một câu hỏi cực đơn giản dễ gây nhầm. question chứa đề đầy đủ; answer và solution lưu riêng để công bố sau. Caption và ảnh câu hỏi không tiết lộ lời giải. Nêu lỗi sai và nguyên nhân ở teaching_point.',
  challenge:'Tìm nguồn ý tưởng uy tín (NRICH, Plus Maths, đề thi được phép), điều chỉnh theo chuyên đề tuần; question là đề hoàn chỉnh, answer và solution lưu riêng. Caption và ảnh không tiết lộ đáp án.',
- method:'Giới thiệu một phương pháp cụ thể bằng 1–3 câu ngắn, tối đa khoảng 80 từ; gắn link bài gốc đã kiểm chứng. Không tóm lược dài.',
+ method:'Tìm một phương pháp học tập cụ thể có căn cứ từ trường đại học, tổ chức giáo dục uy tín hoặc nghiên cứu khoa học. Viết ba đoạn ngắn, tự nhiên: giải thích phương pháp là gì; chỉ rõ cách áp dụng với một ví dụ học sinh có thể thực hiện ngay; nêu tác dụng và giới hạn đúng theo nguồn. Tổng khoảng 100–150 từ, tránh lời khuyên mơ hồ, khoa trương, trải nghiệm giả và trùng ý tưởng. Gắn liên kết trực tiếp đến bài viết gốc đã kiểm chứng.',
  curiosity:'Tìm nguồn khoa học hoặc toán học gốc đáng tin, giải thích một ứng dụng gần chuyên đề tuần. Ghi nguồn thông tin và xuất xứ hình nếu sử dụng ảnh thật.',
  recap:'Tạo một sơ đồ tư duy trung tâm với 3–6 nhánh kiến thức, công thức và điều kiện; cân đối, dễ đọc trên điện thoại, dùng chuyên đề và tài liệu thứ Ba.',
  achievement:'Chỉ dùng kết quả và ảnh đã được người dùng cung cấp và xác nhận được phép công khai; không bịa lời nhận xét, xếp hạng hoặc điểm. Tôn trọng riêng tư.',
@@ -29,6 +29,12 @@ const prompts={
 const materialDefault='Tài liệu học tập đầy đủ các dạng bài liên quan, gồm lý thuyết, ví dụ minh họa, bài tập tự luyện từ dễ đến khó và lời giải.';
 const mistakeDefault='Tạo một câu hỏi thật đơn giản nhưng dễ mắc sai lầm thuộc chuyên đề tuần. Ảnh nền trắng, chữ đen, công thức rõ ràng; đáp án và lời giải lưu riêng.';
 const challengeDefault='Tạo một bài toán hay, ngắn gọn, kích thích tư duy và phù hợp với chuyên đề tuần. Ảnh nền trắng, chữ đen, công thức rõ ràng; đáp án và lời giải lưu riêng.';
+const methodDefault='Tìm một phương pháp học tập có căn cứ khoa học. Giới thiệu ngắn gọn phương pháp, cách áp dụng thực tế, lợi ích và dẫn link bài viết gốc. Viết tự nhiên, cụ thể, tránh sáo rỗng và trùng lặp với các bài trước.';
+function methodRequest(plan={}){
+ const details=plan.editorial_details||{};
+ const audience={parents:'Dành cho phụ huynh',both:'Dành cho học sinh và phụ huynh'}[details.audience];
+ return [plan.instruction,details.article,audience].filter(Boolean).join('. ')||methodDefault;
+}
 function mistakeRequest(plan={}){
  const details=plan.editorial_details||{};
  return [plan.instruction,details.question,details.misconception].filter(Boolean).join('. ')||mistakeDefault;
@@ -50,5 +56,5 @@ function materialRequest(plan={}){
  return parts.filter(Boolean).join('. ')||materialDefault;
 }
 function sanitize(slug,input){const data={};for(const [key,,kind,options] of fields[slug]||[]){const value=input?.[key];if(kind==='checkbox')data[key]=value===true;else if(kind==='select')data[key]=options.some(o=>o[0]===value)?value:options[0][0];else data[key]=String(value||'').trim().slice(0,12000);}return data;}
-return {fields,prompts,sanitize,materialDefault,materialRequest,mistakeDefault,mistakeRequest,challengeDefault,challengeRequest};
+return {fields,prompts,sanitize,materialDefault,materialRequest,mistakeDefault,mistakeRequest,challengeDefault,challengeRequest,methodDefault,methodRequest};
 });

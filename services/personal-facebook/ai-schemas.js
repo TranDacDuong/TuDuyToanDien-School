@@ -6,6 +6,7 @@ const source=object({title:string,url:string,claim:string});
 const question=object({question_text:string,difficulty:integer,answer:string,answer_text:string});
 const draft=object({title:string,content:string,author:string,quote:string,sources:array(source),image_title:string,image_lines:array(string),image_note:string,missing_facts:array(string)});
 const problem=object({...draft.properties,question:string,answer:string,solution:string,teaching_point:string});
+const methodDraft=object({title:string,method_name:string,explanation:string,application:string,benefit:string,sources:array(source),missing_facts:array(string)});
 const material=object({title:string,content:string,scope_note:string,sources:array(source),questions:array(question)});
 const materialQuestion=object({...question.properties,section:string});
 const naturalMaterial=object({...material.properties,grade:string,topic:string,format:string,duration:integer,
@@ -24,4 +25,4 @@ function validate(schema,value,at='result'){
   }else if(schema.type==='integer'?!Number.isInteger(value):schema.type==='boolean'?typeof value!=='boolean':typeof value!==schema.type)throw Error(at+' sai kiểu dữ liệu');
   return value;
 }
-module.exports={draft,problem,material,naturalMaterial,solver,review,reviewWithSources,imageReview,validate};
+module.exports={draft,problem,methodDraft,material,naturalMaterial,solver,review,reviewWithSources,imageReview,validate};
