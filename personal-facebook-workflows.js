@@ -31,6 +31,7 @@ const mistakeDefault='Tạo một câu hỏi thật đơn giản nhưng dễ m�
 const challengeDefault='Tạo một bài toán hay, ngắn gọn, kích thích tư duy và phù hợp với chuyên đề tuần. Ảnh nền trắng, chữ đen, công thức rõ ràng; đáp án và lời giải lưu riêng.';
 const methodDefault='Tìm một phương pháp học tập có căn cứ khoa học. Giới thiệu ngắn gọn phương pháp, cách áp dụng thực tế, lợi ích và dẫn link bài viết gốc. Viết tự nhiên, cụ thể, tránh sáo rỗng và trùng lặp với các bài trước.';
 const curiosityDefault='Tìm một ứng dụng thực tế thú vị liên quan đến chuyên đề kiến thức trong tuần. Giải thích dễ hiểu cách ứng dụng hoạt động và liên hệ với kiến thức đã học, tạo ảnh minh họa chính xác và dẫn link nguồn uy tín.';
+function containsLatex(text){return /\$\$|\$[^$\r\n]+\$|\\(?:[a-zA-Z]+|[()[\]])/.test(String(text||''));}
 function curiosityRequest(plan={}){
  const details=plan.editorial_details||{};
  return [plan.instruction,details.application,details.source_note].filter(Boolean).join('. ')||curiosityDefault;
@@ -61,5 +62,5 @@ function materialRequest(plan={}){
  return parts.filter(Boolean).join('. ')||materialDefault;
 }
 function sanitize(slug,input){const data={};for(const [key,,kind,options] of fields[slug]||[]){const value=input?.[key];if(kind==='checkbox')data[key]=value===true;else if(kind==='select')data[key]=options.some(o=>o[0]===value)?value:options[0][0];else data[key]=String(value||'').trim().slice(0,12000);}return data;}
-return {fields,prompts,sanitize,materialDefault,materialRequest,mistakeDefault,mistakeRequest,challengeDefault,challengeRequest,methodDefault,methodRequest,curiosityDefault,curiosityRequest};
+return {fields,prompts,sanitize,materialDefault,materialRequest,mistakeDefault,mistakeRequest,challengeDefault,challengeRequest,methodDefault,methodRequest,curiosityDefault,curiosityRequest,containsLatex};
 });

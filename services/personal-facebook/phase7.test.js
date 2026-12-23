@@ -94,6 +94,23 @@ test('a high review score cannot approve a draft with an unverified source',asyn
   const job=engine.enqueue({plan_id:p.id});const completed=await wait(store,job.id);assert.equal(completed.cycle,2);assert.equal(store.get('posts',job.id).source_checks[0].verified,true);await close(store);
 });
 
+test('curiosity captions reject raw LaTeX before review and approval',async()=>{
+  const {root,store}=fixture(),p=newPlan(store,'curiosity');
+  store.ensureWeek(monday(p.plan_date));store.saveScope({id:monday(p.plan_date),topic:'Đồng dạng',grade:'9'});
+  const raw=store.savePost({title:'Old curiosity',category:'Kiến thức thú vị',content:'Công thức $\\frac{1}{x}$',status:'draft'});
+  assert.throws(()=>store.savePost({id:raw.id,updated_at:raw.updated_at,status:'approved'}),/LaTeX/);
+  let writes=0,reviews=0;
+  const engine=createJobs(store,root,{generateImage:fakeImage,invoke:async({schema,prompt})=>{
+    if(schema.properties.image_ok)return {image_ok:true,visible_text:'',issues:[]};
+    if(schema.properties.passed){reviews++;return {...review,source_checks:[{url:'https://example.com/article',verified:true,reason:'Verified'}]};}
+    const draft=fakeDraft('curiosity');assert.match(prompt,/Facebook không hiển thị LaTeX/);
+    if(++writes===1)return {...draft,explanation:draft.explanation+' Công thức $\\frac{1}{x}$.'};
+    assert.match(prompt,/Caption Facebook chứa mã LaTeX/);return {...draft,explanation:draft.explanation+' Ký hiệu 1/x dễ đọc.'};
+  },renderOutput:fakeRender});
+  const job=await wait(store,engine.enqueue({plan_id:p.id}).id),post=store.get('posts',job.id);
+  assert.equal(writes,2);assert.equal(reviews,1);assert.match(post.content,/1\/x/);assert.doesNotMatch(post.content,/\$|\\frac/);await close(store);
+});
+
 test('weekly editing waits for confirmation, queues material before dependent articles and skips unchanged jobs',async()=>{
   const {root,store}=fixture(),week=store.ensureWeek(monday(today())),calls=[];
   const engine=createJobs(store,root,{generateImage:fakeImage,invoke:async({schema,prompt})=>{

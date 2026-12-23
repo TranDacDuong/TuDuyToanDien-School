@@ -119,6 +119,7 @@ function createStore(root) {
     assert(!old||old.status!=='published','Bài đã đăng được lưu làm lịch sử.');
     const p={...old,...fields(input,['title','category','content','reference_links','author','image_note','scheduled_at','published_url','status']),id:old?.id||randomUUID(),kind:old?.kind||'post',created_at:old?.created_at||new Date().toISOString(),updated_at:updatedVersion(old?.updated_at)};
     assert(p.title?.trim()&&p.content?.trim(),'Cần tiêu đề và nội dung');assert(['draft','approved','published','cancelled'].includes(p.status),'Trạng thái không hợp lệ');
+    if(p.category==='Kiến thức thú vị'&&['approved','published'].includes(p.status))assert(!workflows.containsLatex(p.content),'Caption còn mã LaTeX. Hãy chỉnh công thức thành văn bản dễ đọc trước khi duyệt.');
     if(p.plan_stale&&['approved','published'].includes(p.status))throw Error('Yêu cầu trong lịch đã thay đổi. Hãy tạo bài mới theo yêu cầu hiện tại.');
     if(p.status==='published'){const url=new URL(p.published_url);assert(url.protocol==='https:'&&/^(www\.|m\.|web\.)?facebook\.com$/.test(url.hostname)&&url.pathname!=='/','Cần link bài viết Facebook hợp lệ');assert(!old||old.status==='approved','Cần duyệt trước khi xác nhận đăng');p.published_at=new Date().toISOString();}
     const edited=old&&['title','category','content','reference_links','author','image_note'].some(key=>String(old[key]||'')!==String(p[key]||''));
