@@ -11,6 +11,7 @@ let owner,week,types=[],slots=[],items=[],attachments=[],editingPlan=null,editin
 let workflowValues={};
 let weeklyDirty=false;
 const sharedSlugs=new Set(['material','mistake','challenge','curiosity','recap']);
+const simpleSlugs=new Set(['mistake','challenge','method','curiosity']);
 function n(tag,text="",cls=""){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 function button(parent,label,fn,cls="secondary"){const el=n("button",label,cls);el.type="button";el.addEventListener("click",()=>perform(fn));parent.append(el);return el;}
 function status(message,error=false,id="plannerStatus"){const box=$(id);box.textContent=message;box.className=error?"error":"muted";}
@@ -74,7 +75,7 @@ function renderWeeklyPost(p,type){
  function selectTab(showResult){request.hidden=showResult;result.hidden=!showResult;const footer=dialog.querySelector('.detail-footer');if(footer)footer.hidden=showResult||p.post_status==='published';requestTab.classList.toggle('active',!showResult);postTab.classList.toggle('active',showResult);requestTab.setAttribute('aria-pressed',String(!showResult));postTab.setAttribute('aria-pressed',String(showResult));if(showResult&&!resultLoaded){resultLoaded=true;if(p.post_id)void window.showFacebookPostDetail(result,p.post_id);else result.replaceChildren(n('p',p.weekly_pending?'Bài đang chờ AI xử lý.':'Chưa có nội dung được tạo.','muted'));}}
  requestTab.onclick=()=>selectTab(false);postTab.onclick=()=>selectTab(true);
  const checked=n('input');checked.type='checkbox';checked.className='weekly-select';checked.checked=!published&&p.status!=='cancelled'&&p.weekly_selected!==false;checked.disabled=published||!type.active;const selectLabel=n('label','','planner-check');selectLabel.append(checked,n('span','Tạo bài trong tuần này'));if(!published&&type.active)request.append(selectLabel);
- if(!['material','mistake','challenge','method'].includes(type.slug)){const defaults=n('div','','default-request');defaults.append(n('strong','Yêu cầu mặc định'),n('p',type.generation_prompt),n('p',type.output_format,'muted'));request.append(defaults);}
+ if(type.slug!=='material'&&!simpleSlugs.has(type.slug)){const defaults=n('div','','default-request');defaults.append(n('strong','Yêu cầu mặc định'),n('p',type.generation_prompt),n('p',type.output_format,'muted'));request.append(defaults);}
  if(p.weekly_error||p.ai_error&&p.ai_status!=='cancelled')request.append(n('p',p.weekly_error||p.ai_error,'error'));
  if(published||!type.active){if(p.instruction)request.append(n('h3','Yêu cầu đã lưu'),n('p',p.instruction));if(p.reference_links)request.append(n('h3','Nguồn tham khảo'),n('p',p.reference_links));for(const [key,label] of window.FacebookWorkflows.fields[type.slug]||[]){if(p.editorial_details?.[key])request.append(n('p',label+': '+p.editorial_details[key]));}}
  if(!published&&type.active){
@@ -82,12 +83,8 @@ function renderWeeklyPost(p,type){
   if(type.slug==='material'){
    field(fields,'Yêu cầu tài liệu','textarea',window.FacebookWorkflows.materialRequest(p),{className:'weekly-instruction',rows:3,placeholder:window.FacebookWorkflows.materialDefault,maxLength:12000});
    fields.append(n('p','AI tự chọn cấu trúc, dạng bài, số câu và độ khó. Có thể nhập chuyên đề hoặc đề luyện tập khác ngay tại đây.','muted'));
-  }else if(type.slug==='mistake'){
-   field(fields,'Yêu cầu','textarea',window.FacebookWorkflows.mistakeRequest(p),{className:'weekly-instruction',rows:3,placeholder:window.FacebookWorkflows.mistakeDefault,maxLength:12000});
-  }else if(type.slug==='challenge'){
-   field(fields,'Yêu cầu','textarea',window.FacebookWorkflows.challengeRequest(p),{className:'weekly-instruction',rows:3,placeholder:window.FacebookWorkflows.challengeDefault,maxLength:12000});
-  }else if(type.slug==='method'){
-   field(fields,'Yêu cầu','textarea',window.FacebookWorkflows.methodRequest(p),{className:'weekly-instruction',rows:3,placeholder:window.FacebookWorkflows.methodDefault,maxLength:12000});
+  }else if(simpleSlugs.has(type.slug)){
+   field(fields,'Yêu cầu','textarea',window.FacebookWorkflows[type.slug+'Request'](p),{className:'weekly-instruction',rows:3,placeholder:window.FacebookWorkflows[type.slug+'Default'],maxLength:12000});
   }else{
    field(fields,'Giờ đăng dự kiến','input',p.publish_time.slice(0,5),{type:'time',className:'weekly-time',required:true});
    if(!sharedSlugs.has(type.slug))field(fields,'Chủ đề riêng (nếu có)','input',p.topic||'',{className:'weekly-topic'});
@@ -111,7 +108,7 @@ async function saveWeekly(){
  for(const row of rows){const invalid=[...row.querySelectorAll('input,select,textarea')].find(input=>!input.checkValidity());if(invalid){row.openRequest();invalid.reportValidity();return;}}
  const updates=rows.map(row=>{const p=items.find(item=>item.id===row.dataset.id),get=selector=>row.querySelector(selector)?.value||'',files=[...row.querySelector('.weekly-files').files];
   for(const f of files)if(!mime(f)||f.size<=0||f.size>20*1024*1024)throw Error('Tệp không hợp lệ hoặc vượt 20 MB: '+f.name);
-  const slug=getType(p.type_id)?.slug,material=slug==='material',simple=['mistake','challenge','method'].includes(slug),instruction=get('.weekly-instruction').trim();
+  const slug=getType(p.type_id)?.slug,material=slug==='material',simple=simpleSlugs.has(slug),instruction=get('.weekly-instruction').trim();
   const keepLegacy=material&&p.material_spec&&p.material_spec.mode!=='natural'&&p.ai_status&&instruction===window.FacebookWorkflows.materialRequest(p);
   const material_spec=material?(keepLegacy?p.material_spec:{mode:'natural'}):undefined;
   const request=material?(keepLegacy?p.instruction:instruction||window.FacebookWorkflows.materialDefault):simple?instruction||window.FacebookWorkflows[slug+'Default']:instruction;
@@ -164,14 +161,13 @@ function openPlan(item,date){
  $("planTopic").value=item?.topic||"";$("planInstruction").value=item?.instruction||"";$("planLinks").value=item?.reference_links||"";
  workflowValues=item?.editorial_details||{};renderWorkflow();
  if(getType($("planType").value)?.slug==='material')$("planInstruction").value=window.FacebookWorkflows.materialRequest(item||{});
- if(getType($("planType").value)?.slug==='mistake')$("planInstruction").value=window.FacebookWorkflows.mistakeRequest(item||{});
- if(getType($("planType").value)?.slug==='challenge')$("planInstruction").value=window.FacebookWorkflows.challengeRequest(item||{});
- if(getType($("planType").value)?.slug==='method')$("planInstruction").value=window.FacebookWorkflows.methodRequest(item||{});
+ const slug=getType($("planType").value)?.slug;
+ if(simpleSlugs.has(slug))$("planInstruction").value=window.FacebookWorkflows[slug+'Request'](item||{});
  $("planFiles").value="";$("planPromptPreview").hidden=true;$("planPromptPreview").value="";$("cancelPlanTask").hidden=!item;
  $("cancelPlanTask").textContent=item?.status==="cancelled"?"Khôi phục bài":"Hủy bài trong lịch";
  renderAttachments();status("",false,"planDialogStatus");$("planDialog").showModal();
 }
-function renderWorkflow(){const box=$("planWorkflowFields"),type=getType($("planType").value),material=type?.slug==='material',simple=['mistake','challenge','method'].includes(type?.slug);box.replaceChildren();
+function renderWorkflow(){const box=$("planWorkflowFields"),type=getType($("planType").value),material=type?.slug==='material',simple=simpleSlugs.has(type?.slug);box.replaceChildren();
  for(const id of ['planTopic','planLinks']){$(id).hidden=material||simple;document.querySelector('label[for="'+id+'"]').hidden=material||simple;}
  $('planInstructionLabel').textContent=material?'Yêu cầu tài liệu':simple?'Yêu cầu':'Yêu cầu bổ sung cho hôm đó';
  if(material||simple){if(!$('planInstruction').value.trim())$('planInstruction').value=window.FacebookWorkflows[type.slug+'Default'];}
@@ -218,9 +214,7 @@ async function uploadFiles(item,files){
 async function savePlan(){
  const fields={type_id:$("planType").value,plan_date:$("planDate").value,publish_time:$("planTime").value,topic:$("planTopic").value.trim(),instruction:$("planInstruction").value.trim(),reference_links:$("planLinks").value.trim(),editorial_details:readWorkflow(),status:editingPlan?.status==="cancelled"?"cancelled":"planned",updated_at:new Date().toISOString()};
  if(getType(fields.type_id)?.slug==='material'){fields.material_spec={mode:'natural'};fields.instruction=fields.instruction||window.FacebookWorkflows.materialDefault;}
- if(getType(fields.type_id)?.slug==='mistake')fields.instruction=fields.instruction||window.FacebookWorkflows.mistakeDefault;
- if(getType(fields.type_id)?.slug==='challenge')fields.instruction=fields.instruction||window.FacebookWorkflows.challengeDefault;
- if(getType(fields.type_id)?.slug==='method')fields.instruction=fields.instruction||window.FacebookWorkflows.methodDefault;
+ const slug=getType(fields.type_id)?.slug;if(simpleSlugs.has(slug))fields.instruction=fields.instruction||window.FacebookWorkflows[slug+'Default'];
  if(!fields.type_id||!fields.plan_date||!fields.publish_time)throw Error("Cần loại bài, ngày và giờ.");
  const files=[...$("planFiles").files];
  // Validate all files before changing the plan.
