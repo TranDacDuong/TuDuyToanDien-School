@@ -89,7 +89,7 @@ test('persisted in-progress job recovers after restart; scheduler queues at most
 
 test('a high review score cannot approve a draft with an unverified source',async()=>{
   const {root,store}=fixture(),p=newPlan(store,'method');let checks=0;
-  const engine=createJobs(store,root,{invoke:async({schema})=>{if(!schema.properties.passed)return fakeDraft('method');checks++;return {...review,source_checks:[{url:'https://example.com/article',verified:checks>1,reason:checks>1?'Verified':'Unavailable'}]};},renderOutput:fakeRender});
+  const engine=createJobs(store,root,{invoke:async({schema})=>{if(!schema.properties.passed)return {...fakeDraft('method'),missing_facts:['Cần kiểm tra trực tiếp nguồn']};checks++;return {...review,source_checks:[{url:'https://example.com/article',verified:checks>1,reason:checks>1?'Verified':'Unavailable'}]};},renderOutput:fakeRender});
   const job=engine.enqueue({plan_id:p.id});const completed=await wait(store,job.id);assert.equal(completed.cycle,2);assert.equal(store.get('posts',job.id).source_checks[0].verified,true);await close(store);
 });
 
