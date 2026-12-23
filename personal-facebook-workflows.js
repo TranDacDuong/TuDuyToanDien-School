@@ -27,6 +27,11 @@ const prompts={
  mindup:'Dựa trên sự kiện hoặc thông báo thực tế, giữ thông tin ngắn, chính xác; giữ ảnh thật khi chọn ảnh, hoặc thiết kế thông báo chữ khi chọn thông báo.'
 };
 const materialDefault='Tài liệu học tập đầy đủ các dạng bài liên quan, gồm lý thuyết, ví dụ minh họa, bài tập tự luyện từ dễ đến khó và lời giải.';
+const mistakeDefault='Tạo một câu hỏi thật đơn giản nhưng dễ mắc sai lầm thuộc chuyên đề tuần. Ảnh nền trắng, chữ đen, công thức rõ ràng; đáp án và lời giải lưu riêng.';
+function mistakeRequest(plan={}){
+ const details=plan.editorial_details||{};
+ return [plan.instruction,details.question,details.misconception].filter(Boolean).join('. ')||mistakeDefault;
+}
 function materialRequest(plan={}){
  const spec=plan.material_spec||{},details=plan.editorial_details||{};
  if(spec.mode==='natural')return plan.instruction||materialDefault;
@@ -39,5 +44,5 @@ function materialRequest(plan={}){
  return parts.filter(Boolean).join('. ')||materialDefault;
 }
 function sanitize(slug,input){const data={};for(const [key,,kind,options] of fields[slug]||[]){const value=input?.[key];if(kind==='checkbox')data[key]=value===true;else if(kind==='select')data[key]=options.some(o=>o[0]===value)?value:options[0][0];else data[key]=String(value||'').trim().slice(0,12000);}return data;}
-return {fields,prompts,sanitize,materialDefault,materialRequest};
+return {fields,prompts,sanitize,materialDefault,materialRequest,mistakeDefault,mistakeRequest};
 });

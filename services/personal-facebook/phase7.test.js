@@ -18,13 +18,14 @@ function fakeDraft(slug){return {title:'Test '+slug,content:'Unique caption for 
 function fakeMaterial(){return {title:'Test material',content:'Unique caption for material',scope_note:'Scope',sources:[],questions:[1,2,3].map(i=>({question_text:'Material question '+i,difficulty:i,answer:'Answer '+i,answer_text:'Solution '+i}))};}
 function fakeSolve(n){return {solutions:Array.from({length:n},(_,i)=>({index:i+1,answer:'Answer',solution:'Solution',valid:true,issue:''})),scope_valid:true,scope_issues:''};}
 async function fakeRender(job,dir){fs.mkdirSync(dir,{recursive:true});const output={};for(const kind of job.material?['pdf','docx','image']:['image']){const file=path.join(dir,kind+'.test');fs.writeFileSync(file,'test bytes');output[kind]=file;}return output;}
+async function fakeImage({workDir}){fs.mkdirSync(workDir,{recursive:true});const file=path.join(workDir,'generated.png');fs.writeFileSync(file,photo);return file;}
 async function wait(store,id,status='done'){for(let i=0;i<400;i++){const j=store.get('jobs',id);if(j.status===status)return j;if(['done','error','needs_review','cancelled'].includes(j.status))throw Error(`${j.status}: ${j.error||''}`);await sleep(5);}throw Error('Job timeout');}
 async function close(store){await new Promise(resolve=>setImmediate(resolve));store.db.close();}
 
 test('all eleven article types have a complete input, generation, review and draft flow',async()=>{
   const {root,store}=fixture();const week=store.ensureWeek('2026-12-21');store.saveScope({id:week.scope.id,topic:'Căn thức',grade:'9'});
   let slug='material';const calls=[];
-  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{if(schema.properties.questions){calls.push('write');return fakeMaterial();}if(schema.properties.question){calls.push('write');return {...fakeDraft(slug),question:'Question '+slug,answer:'Private '+slug,solution:'Solution '+slug,teaching_point:'Point'};}if(schema.properties.solutions){calls.push('solve');assert.ok(!prompt.includes('Private '));return fakeSolve(slug==='material'?3:1);}if(schema.properties.passed){calls.push('review');return {...review,source_checks:fakeDraft(slug).sources.map(s=>({url:s.url,verified:true,reason:'Verified test source'}))};}calls.push('write');return fakeDraft(slug);},renderOutput:fakeRender});
+  const engine=createJobs(store,root,{generateImage:fakeImage,invoke:async({schema,prompt})=>{if(schema.properties.image_ok)return {image_ok:true,visible_text:'Question mistake',issues:[]};if(schema.properties.questions){calls.push('write');return fakeMaterial();}if(schema.properties.question){calls.push('write');return {...fakeDraft(slug),question:'Question '+slug,answer:'Private '+slug,solution:'Solution '+slug,teaching_point:'Point'};}if(schema.properties.solutions){calls.push('solve');assert.ok(!prompt.includes('Private '));return fakeSolve(slug==='material'?3:1);}if(schema.properties.passed){calls.push('review');return {...review,source_checks:fakeDraft(slug).sources.map(s=>({url:s.url,verified:true,reason:'Verified test source'}))};}calls.push('write');return fakeDraft(slug);},renderOutput:fakeRender});
   for(const s of ['material','quote','mistake','challenge','method','curiosity','recap','achievement','enrollment','class_story','mindup']){
     slug=s;assert.ok(fields[s].length);let plan=week.items.find(p=>p.type_id===type(store,s).id);
     if(!plan)plan=newPlan(store,s,{facts:'Confirmed test facts',consent:true,media:s==='enrollment'?'poster':'photo'});
@@ -94,7 +95,8 @@ test('a high review score cannot approve a draft with an unverified source',asyn
 
 test('weekly editing waits for confirmation, queues material before dependent articles and skips unchanged jobs',async()=>{
   const {root,store}=fixture(),week=store.ensureWeek(monday(today())),calls=[];
-  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{
+  const engine=createJobs(store,root,{generateImage:fakeImage,invoke:async({schema,prompt})=>{
+    if(schema.properties.image_ok)return {image_ok:true,visible_text:'Weekly unique question',issues:[]};
     if(schema.properties.questions){calls.push('material');return fakeMaterial();}
     if(schema.properties.question){calls.push('mistake');assert.match(prompt,/Material question 1/);return {...fakeDraft('mistake'),question:'Weekly unique question',answer:'Private answer',solution:'Solution',teaching_point:'Point'};}
     if(schema.properties.solutions)return fakeSolve(prompt.includes('Material question')?3:1);
