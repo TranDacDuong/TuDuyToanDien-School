@@ -26,6 +26,18 @@ const prompts={
  class_story:'Dựa trên tình huống và ảnh cung cấp, không sáng tác lời thoại hay cảm xúc. Chỉ dùng thông tin được phép công khai.',
  mindup:'Dựa trên sự kiện hoặc thông báo thực tế, giữ thông tin ngắn, chính xác; giữ ảnh thật khi chọn ảnh, hoặc thiết kế thông báo chữ khi chọn thông báo.'
 };
+const materialDefault='Tài liệu học tập đầy đủ các dạng bài liên quan, gồm lý thuyết, ví dụ minh họa, bài tập tự luyện từ dễ đến khó và lời giải.';
+function materialRequest(plan={}){
+ const spec=plan.material_spec||{},details=plan.editorial_details||{};
+ if(spec.mode==='natural')return plan.instruction||materialDefault;
+ const parts=[plan.instruction,details.focus_note];
+ if(details.focus==='practice')parts.unshift('Đề luyện tập');else if(details.focus==='review')parts.unshift('Đề ôn tập');
+ if(spec.count&&spec.count!==6)parts.push(`${spec.count} câu`);
+ if(spec.duration&&spec.duration!==45)parts.push(`${spec.duration} phút`);
+ if(spec.series)parts.push(spec.series);
+ if(spec.level&&spec.level!=='Nhận biết, thông hiểu, vận dụng và vận dụng cao')parts.push(spec.level);
+ return parts.filter(Boolean).join('. ')||materialDefault;
+}
 function sanitize(slug,input){const data={};for(const [key,,kind,options] of fields[slug]||[]){const value=input?.[key];if(kind==='checkbox')data[key]=value===true;else if(kind==='select')data[key]=options.some(o=>o[0]===value)?value:options[0][0];else data[key]=String(value||'').trim().slice(0,12000);}return data;}
-return {fields,prompts,sanitize};
+return {fields,prompts,sanitize,materialDefault,materialRequest};
 });

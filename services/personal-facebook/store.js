@@ -80,8 +80,8 @@ function createStore(root) {
         assert(p?.slot_id&&monday(p.plan_date)===scope.id&&type?.active,'Bài không thuộc lịch tuần đang sửa.');
         assert(!all('posts').some(post=>post.plan_id===p.id&&post.status==='published'),'Bài đã đăng. Hãy tải lại tuần.');
         assert(p.updated_at===change.updated_at,'Bài đã thay đổi. Hãy tải lại tuần.');
-        const material_spec=type.slug==='material'?{...change.material_spec,grade:scope.grade}:p.material_spec;
-        if(type.slug==='material')assert(Number.isInteger(material_spec.count)&&material_spec.count>=3&&material_spec.count<=20&&Number.isInteger(material_spec.duration)&&material_spec.duration>=15&&material_spec.duration<=180,'Số câu hoặc thời lượng tài liệu không hợp lệ.');
+        const material_spec=type.slug==='material'?(change.material_spec?.mode==='natural'?{mode:'natural'}:{...change.material_spec,grade:scope.grade}):p.material_spec;
+        if(type.slug==='material'&&material_spec.mode!=='natural')assert(Number.isInteger(material_spec.count)&&material_spec.count>=3&&material_spec.count<=20&&Number.isInteger(material_spec.duration)&&material_spec.duration>=15&&material_spec.duration<=180,'Số câu hoặc thời lượng tài liệu không hợp lệ.');
         const plan=savePlan({id:p.id,updated_at:p.updated_at,instruction:String(change.instruction||'').trim(),reference_links:String(change.reference_links||'').trim(),topic:shared.has(type.slug)?'':String(change.topic||'').trim(),publish_time:change.publish_time,editorial_details:change.editorial_details,material_spec,status:change.selected?'planned':p.status});
         saved.push(put('plans',{...plan,auto_generate:false,weekly_selected:change.selected===true,weekly_pending:change.selected===true,weekly_error:''}));
       }
@@ -112,7 +112,7 @@ function createStore(root) {
   function history(plan){
     assert(plan,'Không tìm thấy kế hoạch');const t=get('types',plan.type_id),week=monday(plan.plan_date),scope=get('weeks',week);
     const {material,materialPost}=tuesdayMaterial(plan);
-    return {scope:shared.has(t?.slug)?scope:null,tuesday:material?{topic:material.topic||scope?.topic,instruction:material.instruction,reference_links:material.reference_links,files:all('attachments').filter(a=>a.plan_id===material.id).map(a=>a.file_name),questions:materialPost?.material_source?.questions||[]}:null,posts:historyPosts(),plans:all('plans').filter(p=>p.id!==plan.id&&p.status!=='cancelled'&&p.topic).map(p=>({topic:p.topic,date:p.plan_date,type:get('types',p.type_id)?.name}))};
+    return {scope:shared.has(t?.slug)?scope:null,tuesday:material?{topic:materialPost?.material_source?.topic||material.topic||scope?.topic,grade:materialPost?.material_source?.grade||scope?.grade,instruction:material.instruction,reference_links:material.reference_links,files:all('attachments').filter(a=>a.plan_id===material.id).map(a=>a.file_name),questions:materialPost?.material_source?.questions||[]}:null,posts:historyPosts(),plans:all('plans').filter(p=>p.id!==plan.id&&p.status!=='cancelled'&&p.topic).map(p=>({topic:p.topic,date:p.plan_date,type:get('types',p.type_id)?.name}))};
   }
   function savePost(input){
     const old=input.id&&get('posts',input.id);assert(!input.id||old,'Không tìm thấy bài');assert(!old||old.updated_at===input.updated_at,'Bài đã thay đổi. Hãy tải lại.');

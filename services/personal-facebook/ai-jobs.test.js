@@ -44,3 +44,22 @@ test('question workflow checks the Tuesday material and keeps answer private',as
   const job=engine.enqueue({plan_id:plan.id});for(let i=0;i<200&&store.get('jobs',job.id).status!=='done';i++)await new Promise(resolve=>setTimeout(resolve,10));
   assert.equal(store.get('jobs',job.id).status,'done');assert.deepEqual(calls,['write','solve','review']);const post=store.get('posts',job.id);assert.equal(post.answer,'PRIVATE_ANSWER');assert.equal(post.solution,'PRIVATE_SOLUTION');assert.ok(!post.content.includes('PRIVATE_ANSWER'));await new Promise(resolve=>setImmediate(resolve));store.db.close();
 });
+
+test('natural material requests determine format, scope and length without fixed numbers',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'mindup-natural-material-'));const store=createStore(root);store.seed();
+  const week=store.ensureWeek('2026-12-21');store.saveScope({id:week.scope.id,topic:'Căn thức',grade:'9'});
+  const plan=week.items.find(p=>store.get('types',p.type_id).slug==='material');
+  const saved=store.saveWeekly({id:week.scope.id,previous_topic:'Căn thức',previous_grade:'9',topic:'Căn thức',grade:'9',plans:[{id:plan.id,updated_at:plan.updated_at,publish_time:plan.publish_time,selected:true,instruction:'Tài liệu học tập có đầy đủ lý thuyết, ví dụ và bài tập tự luyện',material_spec:{mode:'natural'}}]}).plans[0];
+  store.attach(saved.id,'tham-khao.txt','text/plain',Buffer.from('Tài liệu tham khảo kiểm thử'));
+  let format='study';const calls=[];const source={title:'Mẫu đề kiểm thử',url:'https://example.com/practice',claim:'Cấu trúc đề'};
+  const engine=createJobs(store,root,{invoke:async({schema,prompt})=>{
+    if(schema.properties.theory){calls.push('write');assert.match(prompt,/Ưu tiên yêu cầu tự nhiên/);assert.doesNotMatch(prompt,/Tạo đúng số câu trong spec.count/);
+      if(format==='study'){assert.match(prompt,/tham-khao.txt/);return {title:'Tài liệu căn thức',content:'Caption tài liệu căn thức',scope_note:'Phạm vi căn thức',grade:'9',topic:'Căn thức',format,duration:0,sources:[],missing_facts:[],theory:[{title:'Lý thuyết',text:'Kiến thức trọng tâm'}],examples:[{question_text:'Ví dụ 1',difficulty:1,answer:'A',answer_text:'Lời giải'}],questions:[1,2,3,4].map(i=>({section:'Dạng '+i,question_text:'Tự luyện '+i,difficulty:i,answer:'A',answer_text:'Lời giải'}))};}
+      assert.match(prompt,/Đề luyện tập chương 1 Toán 12/);return {title:'Đề luyện tập chương 1',content:'Caption đề luyện tập khác',scope_note:'Bộ sách xác định',grade:'12',topic:'Ứng dụng đạo hàm',format,duration:90,sources:[source],missing_facts:[],theory:[],examples:[],questions:[1,2,3].map(i=>({section:'Phần I',question_text:'Đề luyện tập '+i,difficulty:i,answer:'B',answer_text:'Lời giải'}))};}
+    if(schema.properties.solutions){calls.push('solve');const count=format==='study'?5:3;assert.match(prompt,format==='study'?/Ví dụ 1/:/Ứng dụng đạo hàm/);return {solutions:Array.from({length:count},(_,i)=>({index:i+1,answer:'Đáp án',solution:'Giải độc lập',valid:true,issue:''})),scope_valid:true,scope_issues:''};}
+    calls.push('review');return {passed:true,score:98,feedback:'OK',issues:[],missing_facts:[],duplicate:false,source_checks:format==='study'?[]:[{url:source.url,verified:true,reason:'Đã đối chiếu'}]};
+  },renderOutput:async(job,dir)=>{assert.equal(job.spec.grade,format==='study'?'9':'12');assert.equal(job.spec.count,format==='study'?4:3);assert.equal(job.spec.duration,format==='study'?0:90);fs.mkdirSync(dir,{recursive:true});const output={};for(const kind of ['pdf','docx','image']){const file=path.join(dir,kind+'.test');fs.writeFileSync(file,'test');output[kind]=file;}return output;}});
+  async function done(id){for(let i=0;i<200;i++){const job=store.get('jobs',id);if(job.status==='done')return store.get('posts',id);if(['error','needs_review'].includes(job.status))throw Error(job.error);await new Promise(r=>setTimeout(r,10));}throw Error('Timed out');}
+  const study=await done(engine.enqueue({plan_id:saved.id}).id);assert.equal(study.material_source.theory.length,1);assert.equal(study.material_source.examples.length,1);
+  format='practice';const exam=await done(engine.enqueue({mode:'natural',grade:'9',topic:'Căn thức',instruction:'Đề luyện tập chương 1 Toán 12'}).id);assert.equal(exam.material_source.grade,'12');assert.equal(exam.material_source.topic,'Ứng dụng đạo hàm');assert.deepEqual(calls,['write','solve','review','write','solve','review']);await new Promise(r=>setImmediate(r));store.db.close();
+});

@@ -1,29 +1,29 @@
 "use strict";
 (()=>{
 const el=id=>document.getElementById(id),api=(...args)=>window.facebookLocal(...args);
-let plan=null,lessons=[],loaded=false,editingSchedule=false,submitting=false,loadingJobs=false;
+let plan=null,planContext=null,editingSchedule=false,submitting=false,loadingJobs=false;
 const labels={queued:'Đang chờ',running:'Đang xử lý',waiting_web:'Chờ kết quả ChatGPT',done:'Đã tạo · chờ duyệt',needs_review:'Chưa đạt kiểm duyệt',error:'Lỗi',cancelled:'Đã hủy'};
 const stages={write:'Biên soạn',solve:'Giải độc lập',review:'Kiểm duyệt',revise:'Sửa sau phản biện',render:'Xuất ảnh / tài liệu'};
 function feedback(id,value,error=false){el(id).textContent=value;el(id).className=error?'error':'muted';}
 function localToday(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
 function monday(day){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);}
-async function loadLessons(){try{lessons=await api('lessons');const select=el('jobLesson');select.replaceChildren(new Option('Nhập chuyên đề riêng',''));for(const l of lessons)select.append(new Option(`${l.session_date} · Toán ${l.grade} · ${l.lesson_name}`,l.session_id));loaded=true;}catch(e){feedback('newJobStatus',e.message,true);}}
-el('reloadJobLessons').onclick=loadLessons;
-el('jobLesson').onchange=()=>{const l=lessons.find(l=>l.session_id===el('jobLesson').value);if(l){el('jobGrade').value=l.grade;el('jobTopic').value=l.lesson_name;}};
-function clearPlan(){plan=null;el('jobPlanLabel').textContent='Tài liệu độc lập. Lưu vào kho laptop để duyệt.';}
+function clearPlan(){plan=null;planContext=null;el('jobClearPlan').hidden=true;el('jobSavePlan').hidden=true;el('jobPlanLabel').textContent='Tài liệu độc lập. Kết quả lưu trên laptop để duyệt.';}
 el('jobClearPlan').onclick=clearPlan;
-window.openMaterialJob=async(saved,scope)=>{plan=saved;el('jobGrade').value=saved.material_spec?.grade||scope?.grade||'';el('jobTopic').value=saved.topic||scope?.topic||'';el('jobInstruction').value=saved.instruction||'';el('jobFiles').value='';for(const [id,key,defaultValue] of [['jobCount','count',6],['jobDuration','duration',45],['jobSeries','series',''],['jobLevel','level','Nhận biết, thông hiểu, vận dụng và vận dụng cao']])el(id).value=saved.material_spec?.[key]??defaultValue;el('jobPlanLabel').textContent='Liên kết lịch đăng '+saved.plan_date;el('planDialog').close();el('jobTab').click();};
+const defaultRequest=()=>window.FacebookWorkflows.materialDefault;
+window.openMaterialJob=async(saved,scope)=>{plan=saved;planContext={grade:saved.material_spec?.grade||scope?.grade||'',topic:saved.topic||scope?.topic||''};el('jobInstruction').value=window.FacebookWorkflows.materialRequest(saved);el('jobFiles').value='';el('jobClearPlan').hidden=false;el('jobSavePlan').hidden=false;el('jobPlanLabel').textContent='Liên kết lịch đăng '+saved.plan_date;el('planDialog').close();el('jobTab').click();};
 async function submit(provider){
   const form=el('newMaterialJob');if(submitting||!form.reportValidity())return;
   if(provider==='save'&&!plan){feedback('newJobStatus','Mở bài Tặng tài liệu trong lịch để lưu cấu hình.',true);return;}
   submitting=true;const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
   feedback('newJobStatus','Đang đưa yêu cầu vào hàng đợi...');
   try{
-    const spec={grade:el('jobGrade').value,topic:el('jobTopic').value.trim(),count:Number(el('jobCount').value),duration:Number(el('jobDuration').value),series:el('jobSeries').value,level:el('jobLevel').value,instruction:el('jobInstruction').value,provider};
+    const context=planContext||window.PersonalFacebookPlanner?.materialContext?.()||{};
+    const spec={mode:'natural',grade:context.grade||'',topic:context.topic||'',instruction:el('jobInstruction').value.trim()||defaultRequest(),provider};
     const files=[...el('jobFiles').files];if(files.some(f=>f.size===0||f.size>20*1024*1024))throw Error('Tệp trống hoặc vượt 20 MB');
-    if(files.length&&!plan){const day=localToday(),week=await api('week?week='+monday(day)),type=week.types.find(t=>t.slug==='material');plan=await api('plan',{type_id:type.id,plan_date:day,publish_time:'20:30',topic:spec.topic,instruction:spec.instruction,reference_links:'',status:'planned'});}
-    if(plan){const material_spec={grade:spec.grade,count:spec.count,duration:spec.duration,series:spec.series,level:spec.level};plan=await api('plan',{id:plan.id,updated_at:plan.updated_at,topic:spec.topic,instruction:spec.instruction,material_spec,status:'planned',auto_generate:provider==='save'});if(plan.slot_id)await api('scope',{id:monday(plan.plan_date),topic:spec.topic,grade:spec.grade});for(const file of files)await api('upload?plan='+encodeURIComponent(plan.id)+'&name='+encodeURIComponent(file.name),file,true);spec.plan_id=plan.id;}
-    if(provider==='save'){if(!plan)throw Error('Mở bài Tặng tài liệu trong lịch để lưu cấu hình.');el('jobFiles').value='';feedback('newJobStatus','Đã lưu cấu hình tài liệu và chuyên đề tuần.');return;}
+    let target=plan;
+    if(files.length&&!target){const day=localToday(),week=await api('week?week='+monday(day)),type=week.types.find(t=>t.slug==='material');target=await api('plan',{type_id:type.id,plan_date:day,publish_time:'20:30',topic:spec.topic,instruction:spec.instruction,reference_links:'',status:'planned',material_spec:{mode:'natural',grade:spec.grade}});}
+    if(target){const material_spec={mode:'natural',grade:spec.grade};target=await api('plan',{id:target.id,updated_at:target.updated_at,topic:spec.topic,instruction:spec.instruction,material_spec,status:'planned',auto_generate:provider==='save'});if(plan)plan=target;for(const file of files)await api('upload?plan='+encodeURIComponent(target.id)+'&name='+encodeURIComponent(file.name),file,true);spec.plan_id=target.id;}
+    if(provider==='save'){el('jobFiles').value='';feedback('newJobStatus','Đã lưu yêu cầu tài liệu.');return;}
     const job=await api('job',spec);el('jobFiles').value='';feedback('newJobStatus','Đã nhận yêu cầu · '+labels[job.status]);await loadJobs();
   }catch(e){feedback('newJobStatus',e.message,true);}finally{submitting=false;buttons.forEach(b=>b.disabled=false);}
 }
@@ -41,5 +41,5 @@ async function loadJobs(){if(loadingJobs)return;loadingJobs=true;try{
   }
 }catch(e){feedback('jobsStatus',e.message,true);}finally{loadingJobs=false;}}
 el('aiSchedule').onchange=()=>{editingSchedule=true;};el('aiSchedule').onsubmit=async e=>{e.preventDefault();try{await api('ai-settings',{enabled:el('aiEnabled').checked,hour:el('aiHour').value,start_date:el('aiStartDate').value});editingSchedule=false;feedback('aiScheduleStatus','Đã lưu lịch AI.');}catch(error){feedback('aiScheduleStatus',error.message,true);}};
-el('refreshJobs').onclick=loadJobs;el('jobTab').addEventListener('click',()=>{void loadJobs();if(!loaded)void loadLessons();});setInterval(()=>{if(!el('jobsWorkspace').hidden&&!document.hidden)void loadJobs();},5000);clearPlan();
+el('refreshJobs').onclick=loadJobs;el('jobTab').addEventListener('click',()=>{void loadJobs();if(!el('jobInstruction').value)el('jobInstruction').value=defaultRequest();});setInterval(()=>{if(!el('jobsWorkspace').hidden&&!document.hidden)void loadJobs();},5000);clearPlan();
 })();
