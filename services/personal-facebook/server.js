@@ -5,6 +5,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {createStore,today,monday}=require('./store');
 const {createJobs}=require('./ai-jobs');
+const postdesk=require('./postdesk').controller();
 const {createRemote}=require('./remote');
 const root=process.env.PERSONAL_FB_DATA||path.join(process.env.LOCALAPPDATA,'MindUp','FacebookStudio','local-editorial');
 const studio=path.dirname(root);
@@ -21,7 +22,7 @@ async function rpc(name,fields={}){
 }
 async function body(req,max=1024*1024){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>max)throw Error('Dữ liệu quá lớn');chunks.push(c);}return Buffer.concat(chunks);}
 function send(res,status,data,type='application/json; charset=utf-8'){res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(data):data);}
-function html(){return fs.readFileSync(path.join(repo,'personal-facebook.html'),'utf8').replace(/<script[^>]*><\/script>/g,'').replace('</head>',`<meta name="local-token" content="${token}"><script src="/personal-facebook-workflows.js" defer></script><script src="/personal-facebook-planner.js" defer></script><script src="/local-ui.js" defer></script><script src="/jobs-ui.js" defer></script></head>`);}
+function html(){return fs.readFileSync(path.join(repo,'personal-facebook.html'),'utf8').replace(/<script[^>]*><\/script>/g,'').replace('</head>',`<meta name="local-token" content="${token}"><script src="/personal-facebook-workflows.js" defer></script><script src="/personal-facebook-planner.js" defer></script><script src="/local-ui.js" defer></script><script src="/jobs-ui.js" defer></script><script src="/personal-facebook-postdesk.js" defer></script></head>`);}
 let lessonCache=[],cachedAt=0;
 async function lessons(){if(Date.now()-cachedAt>60000){lessonCache=await rpc('personal_facebook_recent_math_lessons',{p_days:30,p_limit:150});cachedAt=Date.now();}return lessonCache;}
 const server=http.createServer(async(req,res)=>{
@@ -30,8 +31,12 @@ const server=http.createServer(async(req,res)=>{
     const u=new URL(req.url,origin);
     if(req.method==='GET'&&u.pathname==='/health')return send(res,200,{app:'MindUp Facebook Local',storage:'SQLite',remote:remote.status()});
     if(req.method==='GET'&&u.pathname==='/')return send(res,200,html(),'text/html; charset=utf-8');
-    if(req.method==='GET'&&['/personal-facebook-workflows.js','/personal-facebook-planner.js','/local-ui.js','/jobs-ui.js'].includes(u.pathname))return send(res,200,fs.readFileSync(u.pathname.startsWith('/personal-facebook-')?path.join(repo,u.pathname.slice(1)):path.join(__dirname,u.pathname.slice(1))),'text/javascript; charset=utf-8');
+    if(req.method==='GET'&&['/personal-facebook-postdesk.js','/personal-facebook-workflows.js','/personal-facebook-planner.js','/local-ui.js','/jobs-ui.js'].includes(u.pathname))return send(res,200,fs.readFileSync(u.pathname.startsWith('/personal-facebook-')?path.join(repo,u.pathname.slice(1)):path.join(__dirname,u.pathname.slice(1))),'text/javascript; charset=utf-8');
     if(req.headers['x-local-token']!==token)return send(res,403,{error:'Phiên không hợp lệ, hãy tải lại trang'});
+    if(u.pathname==='/api/postdesk'){
+      if(req.method==='GET')return send(res,200,postdesk.read());
+      if(req.method==='POST')return send(res,200,postdesk.submit(JSON.parse((await body(req,16384)).toString())));
+    }
     if(req.method==='GET'&&u.pathname==='/api/ping')return send(res,200,{ok:true,storage:'SQLite',remote:remote.status().status});
     if(req.method==='GET'&&u.pathname==='/api/week'){
       const day=u.searchParams.get('week');let recent=[],warning='';try{recent=await lessons();}catch(e){warning=e.message;}
