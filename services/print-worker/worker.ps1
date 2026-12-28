@@ -175,8 +175,8 @@ while ($true) {
           -Headers $headers -OutFile $path -TimeoutSec 60
       }
       $sides = if ($job.duplex) { 'duplexlong' } else { 'simplex' }
-      # Let the Canon LAN queue choose its configured paper and tray, as in manual printing.
-      $settings = @('fit', 'monochrome', $sides, "$($job.copies)x")
+      # Fit PDF pages to A4 and let the printer select the tray.
+      $settings = @('paper=A4', 'fit', 'monochrome', $sides, "$($job.copies)x")
       if ($job.pages) { $settings += ($job.pages -replace ' ', '') }
       $arguments = '-silent -print-to "' + $Printer + '" -print-settings "' + ($settings -join ',') + '" "' + $path + '"'
       $stage = 'chuyen lenh sang hang doi Windows'
