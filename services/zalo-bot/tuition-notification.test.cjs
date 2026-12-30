@@ -71,6 +71,45 @@ test('lost cloud ACK reuses a verified publication; explicit retry sends only an
 });
 module.exports={payload};
 
+test('scheduled notice uses the same dates and balance for the text, statement and QR', async () => {
+ const V3=require('./tuition-notification-v3');
+ const sample={...payload,version:3,kind:'scheduled_tuition'};
+ sample.children=[{...payload.children[0],remaining:280000,debts:[{
+  month:'2026-11-01',due:480000,paid:200000,discount:0,remaining:280000,
+  notice_classes:[{class_name:'Toán',type:'per_session',rate:120000,amount:480000,sessions:4,
+    dates:['2026-11-05','2026-11-12','2026-11-19','2026-11-26']}]
+ }]}];
+ const lines=V3.summaryLines(sample,Notice.build(sample).students[0]);
+ assert.ok(lines.some(line=>line.text?.includes('4 buổi theo lịch') && line.amount==='480.000đ'));
+ assert.ok(lines.some(line=>line.text==='Ngày tính phí: 05/11, 12/11, 19/11, 26/11'));
+ assert.equal(lines.at(-1).amount,'280.000đ');
+ const result=await prepareNotification(sample,{download:async(url,file)=>{
+  assert.equal(new URL(url).searchParams.get('amount'),'280000');
+  return QR.toFile(file,'SYNTHETIC-280000',{width:390,margin:4});
+ }});
+ try {
+  assert.match(result.text,/280\.000đ/);
+  const {data,info}=await sharp(result.parts[1].file).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  assert.equal(jsQR(new Uint8ClampedArray(data),info.width,info.height)?.data,'SYNTHETIC-280000');
+ } finally {await result.cleanup();}
+});
+
+test('actual tuition reports attendance and makeup through today, with bank details and no QR', async () => {
+ const sample={...payload,version:3,kind:'actual_tuition',as_of:'2026-11-19',
+  template:'Học phí {Thang}\n{ChiTiet}\n{TenNganHang}: {SoTaiKhoan}',
+  statement_context:{...payload.billing_context,attData:[
+   {student_id:S,class_id:'class1',schedule_id:1,date:'2026-11-05',status:'present'},
+   {student_id:S,class_id:'class1',schedule_id:1,date:'2026-11-12',status:'makeup'},
+   {student_id:S,class_id:'class1',schedule_id:1,date:'2026-11-19',status:'absent'}
+  ],payments:[{student_id:S,month:'2026-11-01',amount_paid:50000}]}};
+ const result=await prepareNotification(sample,{download:()=>assert.fail('Actual tuition must not fetch a QR')});
+ assert.equal(result.parts.length,1);
+ assert.match(result.text,/Học phí thực tế: 200\.000đ\nĐã nộp: 50\.000đ\nCòn phải đóng: 150\.000đ/);
+ assert.match(result.text,/VietinBank: 104888332556/);
+ assert.deepEqual(Notice.parseCommand('#hocphithucte 11/2026'),{month:'2026-11',actual:true});
+ assert.equal(Notice.isCommand('#hocphithucte2'),false);
+});
+
 test('three monthly statements have isolated saved amounts and attendance, followed by a single total QR',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'monthly-notice-test-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
  const sample=structuredClone(payload);sample.version=2;sample.template=Notice.DEFAULT_TEMPLATE;

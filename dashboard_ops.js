@@ -406,7 +406,7 @@
           .filter(payment => String(payment.month).slice(0, 7) === monthKey)
           .map(payment => [payment.student_id, payment]));
         const rows = window.TuitionCalculation.buildRowsForMonth({
-          ym: monthKey, billingMode: monthKey >= thisMonth && monthKey >= '2026-12' ? 'scheduled' : 'actual',
+          ym: monthKey, asOf: new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Ho_Chi_Minh'}).format(now),
           classes, classStudents, attData: attendance, chosenSchedules,
           trialReqs: trialRes.data || [], suppSessions: supplementaryRes.data || [], payments
         });

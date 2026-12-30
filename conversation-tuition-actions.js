@@ -54,7 +54,7 @@
           const canonical=await rpc('preview_tuition_notification',{p_parent:state.parent,p_month:month+'-01',p_students:[student.id]});
           if(!canonical)throw Error('Đã thanh toán đủ hoặc chưa có công nợ được lưu đến tháng '+month+'.');
           const context=canonical.billing_context;
-          const canonicalRows=window.TuitionCalculation.buildRowsForMonth({...context,ym:month,billingMode:'scheduled',payments:Object.fromEntries((context.payments||[]).map(p=>[p.student_id,p]))},{discountRules:context.discountRules||[]});
+          const canonicalRows=context ? window.TuitionCalculation.buildRowsForMonth({...context,ym:month,billingMode:'scheduled',payments:Object.fromEntries((context.payments||[]).map(p=>[p.student_id,p]))},{discountRules:context.discountRules||[]}) : [];
           const notice=window.TuitionNotice.build({...canonical,rows:canonicalRows});
           const content=notice.text;
           const qr=notice.students[0].qrUrl;
@@ -64,7 +64,7 @@
           const text=el('p',content);text.style.whiteSpace='pre-wrap';dialog.append(text);
           for(const child of notice.students){dialog.append(el('p',child.name+' · Tổng cần thanh toán: '+new Intl.NumberFormat('vi-VN').format(child.remaining)+'đ'));for(const d of child.debts)dialog.append(el('p','Tháng '+Number(d.month.slice(5,7))+'/'+d.month.slice(0,4)+' · Cần thanh toán: '+new Intl.NumberFormat('vi-VN').format(d.remaining)+'đ'));}
           const image=el('img');image.src=qr;image.alt='QR thanh toán tổng các tháng';dialog.append(image);
-          dialog.append(el('p','Đây là QR xem trước. Bot sẽ gửi riêng ảnh điểm danh và học phí của từng tháng cần thanh toán, sau đó gửi QR tổng ở cuối; bảng dài sẽ được chia trang.'));
+          dialog.append(el('p','Bot sẽ gửi phiếu học phí theo lịch và mã QR có cùng số tiền cần thanh toán.'));
           image.onerror=()=>{image.hidden=true;dialog.append(el('p','Không tải được ảnh xem trước. Bot vẫn sẽ thử lấy QR khi gửi.'));};
           const status=el('p');status.setAttribute('role','status');dialog.append(status);
           const active=rows.some(r=>pending.has(r.status)||r.auto_retry_pending);

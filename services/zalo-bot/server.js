@@ -670,7 +670,7 @@ function startGatewayListener() {
         handleLearningCommand(message).catch(error=>console.warn('[ZaloBot] Lệnh tra cứu:',error.message));
         return;
       }
-      if(typeof message.data?.content==='string' && /^#hocphi(?:\s|$)/i.test(message.data.content.trim())) {
+      if(TuitionNoticeCommand.isCommand(message.data?.content)) {
         handleTuitionNoticeCommand(message).catch(error=>console.error('[ZaloBot] Lệnh học phí:',error.message));
         return;
       }
@@ -711,7 +711,7 @@ function messageTimestamp(value) {
 function queueZaloMessage(message, isHistory) {
   sendObserver.observe(message,isHistory);
   if (message?.isSelf && message.type === 0 && isLearningCommand(message.data?.content)) return false;
-  if(message.isSelf && typeof message.data?.content==='string' && /^#hocphi(?:\s|$)/i.test(message.data.content.trim())) return false;
+  if(message.isSelf && TuitionNoticeCommand.isCommand(message.data?.content)) return false;
   if(message?.type===1){
     const payload=encodeGroup(message,classGroupUids);if(!payload)return false;payload.isHistory=isHistory===true;
     localStore.recordEvent(payload);if(pendingIncoming.has(payload.externalId)||pendingIncoming.size>=5000)return false;
@@ -808,7 +808,7 @@ async function handleTuitionNoticeCommand(message) {
     const command=TuitionNoticeCommand.parseCommand(message.data?.content);
     if(command) {
       month = command.month;
-      const {data}=await gatewayRequest({action:'queueTuitionCommand',args:{p_uid:String(message.threadId),p_month:month+'-01',p_external_id:id}});
+      const {data}=await gatewayRequest({action:'queueTuitionCommand',args:{p_uid:String(message.threadId),p_month:month+'-01',p_external_id:command.actual?`actual:${id}`:id}});
       if(data?.queued) {
         status = 'queued';
         reason = 'Đã xếp hàng gửi học phí.';
@@ -819,17 +819,18 @@ async function handleTuitionNoticeCommand(message) {
           'Đã có yêu cầu học phí chờ xử lý hoặc cần đối soát.',
           'Lượt học phí đang tạm dừng trong đợt.',
           'Lượt học phí cần đối soát trong đợt trước.',
-          'Không có học phí còn thiếu đủ điều kiện gửi.'].includes(data?.reason)
+          'Không có học phí còn thiếu đủ điều kiện gửi.', 'Chưa có phiếu tự động đã gửi cho tháng này.',
+          'Chưa có dữ liệu học phí thực tế hoặc mẫu đã tắt.'].includes(data?.reason)
           ? data.reason : 'Hệ thống không tạo thêm yêu cầu gửi.';
       }
     } else {
       status = 'invalid_command';
-      reason = 'Dùng #hocphi hoặc #hocphi MM/YYYY.';
+      reason = 'Dùng #hocphi hoặc #hocphithucte, có thể kèm MM/YYYY.';
     }
   } catch(error) {
     if(!month) {
       status = 'invalid_command';
-      reason = 'Dùng #hocphi hoặc #hocphi MM/YYYY.';
+      reason = 'Dùng #hocphi hoặc #hocphithucte, có thể kèm MM/YYYY.';
     } else {
       if(error.message === 'Cuộc trò chuyện chưa liên kết đúng phụ huynh') reason = error.message;
       console.warn('[ZaloBot] Lệnh học phí:', error.message);

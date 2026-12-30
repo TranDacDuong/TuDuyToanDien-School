@@ -140,7 +140,7 @@
     return rate ? {...cls,tuition_type:rate.tuition_type,tuition_fee:rate.tuition_fee,makeup_fee:rate.makeup_fee} : cls;
   }
 
-  function buildRowsForMonth({ ym, classes, classStudents, attData, chosenSchedules, trialReqs, suppSessions, payments = {}, billingMode = "actual" }, viewer = {}) {
+  function buildRowsForMonth({ ym, classes, classStudents, attData, chosenSchedules, trialReqs, suppSessions, payments = {}, billingMode = "actual", asOf = null }, viewer = {}) {
     const { currentRole = "admin", currentUserId = null, parentStudentIds = new Set(),
       staffClassIds = new Set(), parentContactMap = {}, isStaffTuitionView = () => false,
       canViewAllTuition = () => true, canViewStudentPhone = () => false } = viewer;
@@ -251,7 +251,7 @@
 
       const schedules = cls.class_schedules || [];
       const chosenRows = chosenMap[`${cs.student_id}_${cs.class_id}`];
-      const activeOccurrences = generateOccurrencesForStudent(schedules, ym, chosenRows).filter(item => {
+      let activeOccurrences = generateOccurrencesForStudent(schedules, ym, chosenRows).filter(item => {
         if (isBeforeBillingStart(item.date)) return false;
         if (item.date > left) return false;
         if (item.date >= joined) return true;
@@ -292,6 +292,7 @@
         });
         occurrenceKeys.add(key);
       });
+      if (!scheduled && asOf) activeOccurrences = activeOccurrences.filter(item=>item.date<=asOf);
       activeOccurrences.sort((a, b) => a.date.localeCompare(b.date) || Number(a.schedule_id || 0) - Number(b.schedule_id || 0));
       const isPlanned = item => !item.from_attendance_only && enrolledOn(item.date);
       const scheduledSessions = activeOccurrences.filter(isPlanned).length;
@@ -370,7 +371,7 @@
         detail.status === "present" || detail.status === "makeup"
       )?.date || null;
       const hasScheduledPresence = activeOccurrences.some((item, index) =>
-        isPlanned(item) && attendanceDetails[index].status === "present");
+        isPlanned(item) && ["present", "makeup"].includes(attendanceDetails[index].status));
       const confirmedOccurrences = scheduled ? activeOccurrences.filter((item, index) =>
         !isPlanned(item) && attendanceDetails[index].status === "present"
         && overrideMap[`${cs.student_id}_${cs.class_id}_${item.date}_${item.schedule_id || 0}`] === true
@@ -499,7 +500,7 @@
       return { ...row, frozenPercent: Number(component?.percent || 0) };
     }), viewer.discountRules || []);
     if (!viewer.useLatestRates && Object.values(payments).some(payment => payment.locked_at && Object.keys(payment.tuition_rate_snapshots || {}).length)) {
-      const latest = buildRowsForMonth({ym,classes,classStudents,attData,chosenSchedules,trialReqs,suppSessions,payments,billingMode},
+      const latest = buildRowsForMonth({ym,classes,classStudents,attData,chosenSchedules,trialReqs,suppSessions,payments,billingMode,asOf},
         {...viewer,useLatestRates:true});
       const proposed = new Map(latest.map(row => [row.studentId+'_'+row.classId,row]));
       return result.map(row => ({...row, rateProposal: payments[row.studentId]?.locked_at && payments[row.studentId].tuition_rate_snapshots?.[row.classId]

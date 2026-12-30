@@ -1094,7 +1094,7 @@ Nhập số tiền hoàn lại (>0):`,
 
   function buildRowsForMonth(input) {
     return window.TuitionCalculation.buildRowsForMonth({
-      ...input, billingMode: input.ym >= todayYM() && input.ym >= "2026-12" ? "scheduled" : "actual",
+      ...input, asOf: new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
       payments: input.payments || paymentMap
     }, {
       currentRole, currentUserId, parentStudentIds, staffClassIds, parentContactMap,
@@ -2081,18 +2081,24 @@ Nhập số tiền hoàn lại (>0):`,
   let zaloArrears = new Map();
 
   async function loadZaloArrears() {
-    const { data, error } = await getSb().rpc("list_tuition_arrears", { p_month: ymToDate(monthPicker.value) });
+    const { data, error } = await getSb().rpc("list_parent_notice_arrears", { p_month: ymToDate(monthPicker.value) });
     if (error) throw error;
     zaloArrears = new Map((data || []).map(row => [row.student_id, row]));
   }
 
-  function applyZaloDebts(item, debts) {
-    item.debts = debts.filter(debt => Number(debt.remaining) > 0);
+  function applyZaloDebts(item, notice) {
+    item.debts = (notice?.debts || []).filter(debt => Number(debt.remaining) > 0);
     item.remaining = window.TuitionArrears.total(item.debts);
     item.due = item.remaining > 0;
     if (item.due && /^(0\d{9}|84\d{9})$/.test(item.studentPhone)) {
-      item.transferMemo = window.TuitionArrears.memo(item.studentName, item.studentPhone, item.debts);
-      item.qrUrl = `https://img.vietqr.io/image/${STATIC_BANK_INFO.bankCode}-${STATIC_BANK_INFO.account}-compact2.png?amount=${item.remaining}&addInfo=${encodeURIComponent(item.transferMemo)}`;
+      item.transferMemo = notice.transfer_memo;
+      item.bank = notice.bank;
+      item.qrUrl = `https://img.vietqr.io/image/${item.bank.code}-${item.bank.account}-compact2.png?amount=${item.remaining}&addInfo=${encodeURIComponent(item.transferMemo)}`;
+      const current = item.debts.find(debt=>debt.month.slice(0,7) === monthPicker.value);
+      const classes = current?.notice_classes || [];
+      item.className = classes.map(cls=>cls.class_name).join(', ') || 'Công nợ các kỳ trước';
+      item.sessionsCount = classes.reduce((sum,cls)=>sum+cls.sessions,0);
+      item.noticeAmount = item.debts.reduce((sum,debt)=>sum+Number(debt.due),0);
     }
   }
   let zaloHistoryFetchedAt = 0;
@@ -2140,7 +2146,7 @@ Nhập số tiền hoàn lại (>0):`,
     const visibleIds = new Set(groups.map(group => group.studentId));
     zaloArrears.forEach(row => {
       if (!visibleIds.has(row.student_id)) groups.push({ studentId: row.student_id, studentName: row.student_name,
-        phone: row.phone, amount: Number(row.current_amount_due || 0), parentContacts: row.parents, classes: [], ym });
+        phone: row.phone, amount: 0, parentContacts: row.parents, classes: [], ym });
     });
     const rows = groups.map(group => {
       const amountPaid = paymentMap[group.studentId]?.amount_paid || 0;
@@ -2198,7 +2204,7 @@ Nhập số tiền hoàn lại (>0):`,
           && /^(0\d{9}|84\d{9})$/.test(studentPhone)),
         due
       };
-      applyZaloDebts(item, zaloArrears.get(item.studentId)?.debts || []);
+      applyZaloDebts(item, zaloArrears.get(item.studentId));
       item.selected = item.due && Boolean(parent?.id && /^(0\d{9}|84\d{9})$/.test(cleanPhone) && /^(0\d{9}|84\d{9})$/.test(studentPhone));
       return item;
     });
@@ -2688,32 +2694,10 @@ Nhập số tiền hoàn lại (>0):`,
     if (!confirm(`Xếp hàng gửi học phí tháng ${ym} cho ${items.length} học sinh?${repeatNote}${unconfirmedNote}${replaceNote}\nBot sẽ xử lý khi laptop online.`)) return;
     zaloQueueBusy = true;
     try {
-      const paymentRows = items.map(item => {
-        const existing = paymentMap[item.studentId] || {};
-        if (existing.locked_at && Math.abs(Number(existing.amount_due || 0) - Number(item.amount || 0)) > 1) {
-          throw new Error(`Học phí của ${item.studentName} đã chốt nhưng số tiền vừa thay đổi. Hãy bấm Tính lại trước khi gửi.`);
-        }
-        return {
-          student_id: item.studentId,
-          class_id: null,
-          month: ymToDate(ym),
-          amount_due: Math.round(Number(item.amount) || 0),
-          amount_paid: Number(existing.amount_paid) || 0,
-          paid_at: existing.paid_at || null,
-          note: existing.note || null,
-          locked_at: existing.locked_at || null,
-          locked_by: existing.locked_by || null,
-          locked_snapshot: existing.locked_snapshot || null,
-        };
-      });
-      const { data: savedPayments, error: saveError } = await getSb().rpc("save_tuition_notice_amounts", {
-        p_month: ymToDate(ym), p_rows: paymentRows
-      });
-      if (saveError) throw saveError;
-      (savedPayments || []).forEach(payment => { paymentMap[payment.student_id] = payment; });
-
       await loadZaloArrears();
-      items.forEach(item => applyZaloDebts(item, zaloArrears.get(item.studentId)?.debts || []));
+      items.forEach(item => applyZaloDebts(item, zaloArrears.get(item.studentId)));
+      items = items.filter(isZaloTuitionItemBaseEligible);
+      if (!items.length) throw new Error('Danh sách đã chọn không còn công nợ theo lịch.');
       const template = document.getElementById("zaloTemplateText")?.value || DEFAULT_ZALO_TEMPLATE;
       if(template.replace(/\r\n/g,'\n').trim() !== (savedTuitionNoticeTemplate || DEFAULT_ZALO_TEMPLATE).replace(/\r\n/g,'\n').trim()) {
         throw new Error('Hãy lưu mẫu tin nhắn chung trước khi xếp hàng để mọi nơi gửi cùng nội dung.');
@@ -2787,7 +2771,7 @@ Nhập số tiền hoàn lại (>0):`,
   };
 
   function fillZaloTemplate(template, item) {
-    return window.TuitionNotice.render(item, monthPicker.value, STATIC_BANK_INFO, template);
+    return window.TuitionNotice.render(item, monthPicker.value, item.bank, template);
   }
 
   let savedTuitionNoticeTemplate = DEFAULT_ZALO_TEMPLATE;
@@ -2828,7 +2812,7 @@ Nhập số tiền hoàn lại (>0):`,
           </td>
           <td style="padding:10px 8px;text-align:right">
             <div style="font-weight:700;color:#be123c">${fmt(item.remaining)}đ</div>
-            <div style="font-size:10px;color:#94a3b8">Tổng: ${fmt(item.amount)}đ</div>
+            <div style="font-size:10px;color:#94a3b8">Tổng theo lịch: ${fmt(item.noticeAmount || 0)}đ</div>
           </td>
         </tr>
       `;

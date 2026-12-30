@@ -4,6 +4,7 @@
   const systemInfo = {
     tuition:{name:'Nhắc nộp học phí',condition:'Ngày 5, 10, 15 hằng tháng; lịch tránh đầu tháng âm lịch. Gộp công nợ các tháng trước. Không yêu cầu chốt học phí.'},
     tuition_overdue_notice:{condition:'Gửi thủ công sau hạn ngày 15, gồm toàn bộ học phí còn nợ đến tháng hiện tại và QR thanh toán tổng nợ của từng học sinh. Kiểm tra lại công nợ trước khi gửi; bỏ qua tin đang gửi hoặc chưa xác nhận.'},
+    tuition_actual_notice:{condition:'Gửi khi nhân viên gõ #hocphithucte trong Zalo của phụ huynh đã liên kết. Biến mẫu gồm {Thang}, {TenPH}, {ChiTiet}, {TenNganHang} và {SoTaiKhoan}.'},
     tuition_confirmed:{condition:'Khi hệ thống ghi nhận thanh toán học phí.'},
     absent_notification:{condition:'Sau khi buổi học kết thúc, dựa trên điểm danh vắng đã lưu.'},
     session_evaluation_notice:{condition:'Nhận xét buổi học và đánh giá định kỳ theo điều kiện nghiệp vụ. Nội dung chi tiết lấy từ bộ mẫu đánh giá.',pool:true},
@@ -165,7 +166,7 @@
     const data=await rpc('message_automation_systems'),host=$('list');if(tab!=='system')return;host.replaceChildren();
     const rows=[{id:'tuition',name:'Nhắc nộp học phí',content:data.tuition?.template||'',is_enabled:!data.tuition?.paused},...data.templates];
     const grid=el('div',null,'system-grid');
-    for(const row of rows){const info=systemInfo[row.id]||{},section=el('section',null,'system-row'),name=el('div');name.append(el('h3',row.name),row.id==='tuition_overdue_notice'?el('span','Gửi thủ công','status'):status(row.is_enabled?'scheduled':'paused'));section.append(name,el('p',info.condition||''));
+    for(const row of rows){const info=systemInfo[row.id]||{},section=el('section',null,'system-row'),name=el('div');name.append(el('h3',row.name),row.id==='tuition_overdue_notice'?el('span','Gửi thủ công','status'):row.id==='tuition_actual_notice'&&row.is_enabled?el('span','Theo lệnh Zalo','status'):status(row.is_enabled?'scheduled':'paused'));section.append(name,el('p',info.condition||''));
       const actions=el('div',null,'commands');actions.append(button(data.admin?'Cài đặt':'Xem mẫu',async()=>{
         systemId=row.id;$('systemTitle').textContent=row.name;$('systemCondition').textContent=info.condition||'';$('systemEnabled').checked=row.is_enabled;$('systemEnabled').disabled=!data.admin;$('systemContent').value=row.content;$('systemContent').readOnly=!data.admin||!!info.pool;$('saveSystem').hidden=!data.admin;$('systemFeedback').textContent='';$('systemEditor').showModal();
         const overdue=row.id==='tuition_overdue_notice';$('overdueOptions').hidden=!overdue;$('previewOverdue').hidden=!overdue||!data.admin;$('systemEnabledWrap').hidden=overdue;$('overdueVariable').disabled=!data.admin;$('overdueVariable').hidden=overdue;
@@ -197,7 +198,14 @@
   $('overdueVariable').onchange=()=>{if(!$('overdueVariable').value)return;const field=$('systemContent');field.setRangeText('['+$('overdueVariable').value+']',field.selectionStart,field.selectionEnd,'end');$('overdueVariable').value='';field.focus();};
   async function openOverduePreview(template){
       const data=await rpc('preview_overdue_tuition_notices',{p_template:template});
-      for(const row of data.recipients){if(!row.notification)continue;const c=row.notification.billing_context;const rows=window.TuitionCalculation.buildRowsForMonth({...c,ym:row.notification.month,payments:Object.fromEntries((c.payments||[]).map(p=>[p.student_id,p]))},{discountRules:c.discountRules||[]});row.content=window.TuitionNotice.build({...row.notification,rows}).text;}
+      for(const row of data.recipients){
+        if(!row.notification)continue;
+        const c=row.notification.billing_context;
+        const rows=c?window.TuitionCalculation.buildRowsForMonth({...c,ym:row.notification.month,payments:Object.fromEntries((c.payments||[]).map(p=>[p.student_id,p]))},{discountRules:c.discountRules||[]}):[];
+        const notice=window.TuitionNotice.build({...row.notification,rows});
+        row.content=notice.text;
+        row.qrs=notice.students.map(s=>({qr_url:s.qrUrl,student_name:s.name,remaining:s.remaining,memo:s.memo}));
+      }
       $('detailsTitle').textContent=(data.overdue?'Phụ huynh còn công nợ đến tháng ':'Dự kiến nhắc quá hạn tháng ')+data.month.slice(0,7);
       const {wrap,body}=table(['Phụ huynh','Tổng còn thiếu','Zalo','Nội dung','QR thanh toán']),selected=new Set(data.recipients.filter(r=>r.can_send).map(r=>r.parent_id));
       wrap.classList.add('overdue-preview');

@@ -41,6 +41,20 @@ function summaryLines(payload, student) {
   const lines = [];
   for (const debt of student.debts) {
     const month = debt.month.slice(0, 7);
+    if (debt.notice_classes) {
+      lines.push({ title: 'Tháng ' + monthLabel(month) });
+      for (const row of debt.notice_classes) {
+        const price = row.type === 'per_session' ? '/buổi' : row.type === 'per_month' ? '/tháng' : '/khóa';
+        lines.push({title:row.class_name, text:`${row.sessions} buổi theo lịch · ${money(row.rate)}${price}`, amount:money(row.amount)});
+        for (let i=0;i<row.dates.length;i+=8) {
+          lines.push({text:'Ngày tính phí: '+row.dates.slice(i,i+8).map(date=>date.slice(5).split('-').reverse().join('/')).join(', ')});
+        }
+      }
+      if (Number(debt.discount)>0) lines.push({text:'Miễn giảm',amount:money(debt.discount)});
+      lines.push({text:'Đã nộp (gồm tiền thừa đã chuyển sang)',amount:money(debt.paid)},
+        {text:'Cần thanh toán tháng '+monthLabel(month),amount:money(debt.remaining)});
+      continue;
+    }
     const context = studentContext(payload, student.id, month);
     const payment = context.payments[student.id];
     const rows = Calculation.buildRowsForMonth({ ...context, billingMode: 'scheduled' });
@@ -78,6 +92,22 @@ function summaryLines(payload, student) {
     lines.push({ text: 'Cần thanh toán tháng ' + monthLabel(month), amount: money(debt.remaining) });
   }
   return lines;
+}
+
+function actualTuitionText(payload) {
+  const details = payload.children.map(child => {
+    const context = studentContext(payload, child.student_id, payload.month);
+    const rows = Calculation.buildRowsForMonth({...context, asOf:payload.as_of}, {discountRules:context.discountRules});
+    const payment = context.payments[child.student_id];
+    const amount = rows.reduce((sum,row)=>sum+row.amount,0);
+    const paid = Number(payment?.amount_paid || 0);
+    return `${child.student_name}\nHọc phí thực tế: ${money(amount)}\nĐã nộp: ${money(paid)}\nCòn phải đóng: ${money(Math.max(0,amount-paid))}`;
+  }).join('\n\n');
+  const values = {Thang:monthLabel(payload.month),TenPH:payload.parentName || 'Quý phụ huynh',ChiTiet:details,
+    TenNganHang:payload.bank.bankName,SoTaiKhoan:payload.bank.account};
+  const text = payload.template.replace(/\{(Thang|TenPH|ChiTiet|TenNganHang|SoTaiKhoan)\}/g, (_,key)=>values[key]);
+  if (!text.trim() || text.length>5000) throw new Error('Nội dung học phí thực tế không hợp lệ');
+  return text;
 }
 
 function summarySvg(student, lines, bank) {
@@ -135,6 +165,11 @@ function attendancePages(payload, child) {
 async function prepareNotification(payload, {
   download = downloadQrImage, outputDir, startPart = 0, isConfirmed = () => false
 } = {}) {
+  if (payload.kind === 'actual_tuition') {
+    const text = actualTuitionText(payload);
+    const identity = 'actual-tuition:' + createHash('sha256').update(text).digest('hex');
+    return {text,parts:[{kind:'text',content:text,identity}],manifest:[identity],cleanup:async()=>{}};
+  }
   const report = payload.kind === 'attendance_report';
   const notice = report ? {
     text: `Trung tâm MindUp kính gửi Quý phụ huynh phiếu điểm danh tháng ${monthLabel(payload.month)} của ${payload.children.map(child => child.student_name).join(', ')} để Quý phụ huynh kiểm tra, đối chiếu.`

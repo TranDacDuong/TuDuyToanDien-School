@@ -27,7 +27,7 @@ Gửi kèm: {AnhDinhKem}.`;
     const students=children.map(child=>{
       const currentDebt=(child.debts||[]).find(debt=>debt.month.slice(0,7)===month);
       const deferred=new Set(currentDebt?.deferred_class_ids||[]);
-      const details=rows.filter(r=>r.studentId===child.student_id&&!deferred.has(r.classId)
+      const details=currentDebt?.notice_classes?.map(row=>({className:row.class_name,billableSessions:row.sessions})) ?? rows.filter(r=>r.studentId===child.student_id&&!deferred.has(r.classId)
         && (!child.debts?.length||currentDebt));
       if (!Number.isSafeInteger(Number(child.remaining)) || Number(child.remaining)<=0) throw Error('Invalid tuition balance');
       const memo=child.transfer_memo;
@@ -41,12 +41,15 @@ Gửi kèm: {AnhDinhKem}.`;
     return {text:students.map(s=>s.text).join('\n\n──────────\n\n'),students};
   }
   function parseCommand(value,now=new Date()) {
-    if (typeof value!=='string' || !/^#hocphi(?:\s|$)/i.test(value.trim())) return null;
-    const match=value.trim().match(/^#hocphi(?:\s+(0?[1-9]|1[0-2])\/(20\d{2}))?$/i);
-    if (!match) throw Error('Dùng #hocphi hoặc #hocphi 11/2026');
+    if (!isCommand(value)) return null;
+    const match=value.trim().match(/^#hocphi(thucte)?(?:\s+(0?[1-9]|1[0-2])\/(20\d{2}))?$/i);
+    if (!match) throw Error('Dùng #hocphi hoặc #hocphithucte, có thể kèm MM/YYYY');
     const current=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit'}).formatToParts(now);
-    const ym=match[1]?`${match[2]}-${match[1].padStart(2,'0')}`:`${current.find(p=>p.type==='year').value}-${current.find(p=>p.type==='month').value}`;
-    return {month:ym};
+    const ym=match[2]?`${match[3]}-${match[2].padStart(2,'0')}`:`${current.find(p=>p.type==='year').value}-${current.find(p=>p.type==='month').value}`;
+    return match[1] ? {month:ym,actual:true} : {month:ym};
+  }
+  function isCommand(value) {
+    return typeof value==='string' && /^#hocphi(?:thucte)?(?:\s|$)/i.test(value.trim());
   }
   function deliveryState(row) {
     if(row.status!=='uncertain')return null;
@@ -55,5 +58,5 @@ Gửi kèm: {AnhDinhKem}.`;
     const unknown=row.possibly_delivered || (/no message id|missing.*message.*id|timeout|timed out|network|fetch failed|interrupted|uncertain delivery/i.test(error) && !/chuẩn bị|chưa phát tin|tải ảnh/i.test(error));
     return unknown?'Chưa xác nhận gửi':'Không gửi được';
   }
-  return {DEFAULT_TEMPLATE,render,build,parseCommand,deliveryState};
+  return {DEFAULT_TEMPLATE,render,build,isCommand,parseCommand,deliveryState};
 });
