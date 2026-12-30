@@ -1498,7 +1498,7 @@ app.get('/api/status', (req, res) => {
     sendPacing: { minimumIntervalSeconds: 10, maximumIntervalSeconds: 12, random: true },
     dispatchPolling:{busy:gatewayBusy,nextCheckAt:new Date(nextDispatchPollAt).toISOString(),maximumIdleSeconds:10},
     senderRuntime,
-    tuitionNotifications: { version: 3, command: '#hocphi', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
+    tuitionNotifications: { version: 3, command: '#hocphi', actualCommand: '#hocphithucte', monthlyStatements: false, separateQr: false, monthlyAttendance: true }
   });
 });
 
